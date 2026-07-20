@@ -4,6 +4,10 @@
 **롤 확률, 특성/시너지, 메타 조합, 아이템 조합표**를 보여주고, 리그 클라이언트(LCU)에
 연결해 **게임 단계(로비/준비/인게임)를 실시간으로 감지**합니다.
 
+데이터는 **Community Dragon**(공식 CDN, 챔피언/특성/아이템)과 **MetaTFT**(메타 조합/승률)에서
+받아오며, 실패하면 번들 JSON으로 자동 대체됩니다. MetaTFT는 비공식 소스이니 아래
+[데이터 소스](#데이터-소스-하이브리드) 주의사항을 확인하세요.
+
 ## 주요 기능
 
 - **롤 확률**: 레벨별 상점 등장 확률을 막대그래프로 표시
@@ -13,6 +17,8 @@
 - **아이템**: 기본 아이템 조합 레시피 (재료로 필터링)
 - **LCU 실시간 연동**: 클라이언트 연결 상태와 게임 단계 표시. 준비/인게임에 진입하면
   롤 확률 탭 자동 표시
+- **자동 데이터 갱신**: Community Dragon + MetaTFT에서 최신 데이터 fetch(6시간 캐시),
+  ⟳ 버튼으로 강제 새로고침. 하단 상태줄에 출처/세트 표시
 
 ## 설치 & 실행
 
@@ -64,34 +70,56 @@ npm run dist   # electron-builder --mac
 > API로 제공하지 않습니다. 그래서 오버레이는 단계 감지 + 정적 참고 데이터 + 직접
 > 입력하는 계산기 방식으로 동작합니다.
 
-## 데이터 갱신 (중요)
+## 데이터 소스 (하이브리드)
 
-`src/data/`의 JSON은 **패치마다 바뀌는 참고 자료**이며 편집해서 쓰도록 만들어졌습니다.
-현재 값은 구조 예시/대표값이므로 **현재 세트·패치 기준으로 수정**하세요.
+앱이 실행되면 메인 프로세스가 데이터를 받아와 오버레이에 채웁니다. 하단 상태줄에
+현재 출처(`CDragon✓ · MetaTFT✓/✕`)와 세트 번호가 표시되고, ⟳ 버튼으로 강제 새로고침합니다.
+받아온 데이터는 6시간 동안 디스크에 캐시되고, 실패하면 아래 우선순위로 **자동 fallback** 합니다.
+
+| 데이터 | 1순위 (자동) | fallback |
+| --- | --- | --- |
+| 챔피언/특성/아이템 조합 | **Community Dragon** (공식 CDN, `raw.communitydragon.org`) | 번들 JSON |
+| 메타 조합/승률 | **MetaTFT** (비공식, `api.metatft.com`) | 캐시 → 번들 JSON |
+| 롤 확률/풀 크기 | 번들 JSON (상수) | — |
+
+### ⚠️ MetaTFT 관련 주의
+
+- MetaTFT는 **공식 공개 API가 아닙니다.** Cloudflare로 보호되며 데이터센터/봇 요청은
+  차단(403)됩니다. **일반 가정용 네트워크의 맥에서는 통할 수 있으나 보장하지 못하며**,
+  구조가 바뀌면 언제든 깨질 수 있고 서비스 이용약관에 어긋날 소지가 있습니다.
+- 차단되면 하단 상태줄에 `MetaTFT✕(번들)`로 표시되고 예시 조합이 대신 나옵니다.
+  엔드포인트/응답 매핑은 `src/main/datasource.js`의 `METATFT_COMPS_URL`,
+  `normalizeComps()`에서 수정할 수 있습니다.
+- 100% 합법·안정만 원하면 `src/main/datasource.js`에서 MetaTFT 호출부를 지우고
+  `src/data/comps.json`을 직접 편집해 쓰세요.
+
+### 번들 JSON 직접 편집
+
+`src/data/`의 JSON은 fallback 겸 편집용입니다. 롤 확률·풀 크기는 세트 상수이니
+현재 세트 기준으로 맞춰두면 됩니다. 수정 후 앱을 재실행하면 반영됩니다.
 
 | 파일 | 내용 |
 | --- | --- |
 | `rollOdds.json` | 레벨별 상점 등장 확률(%) |
 | `poolSizes.json` | 코스트별 카드 수(풀 구성) |
-| `comps.json` | 메타 조합/캐리/아이템/레벨링 |
-| `traits.json` | 특성 활성화 단계·효과 |
-| `items.json` | 기본 아이템 조합 레시피 |
-
-수정 후 앱을 다시 실행(`npm start`)하면 반영됩니다.
+| `comps.json` | 메타 조합 (MetaTFT 실패 시 fallback) |
+| `traits.json` | 특성 (CDragon 실패 시 fallback) |
+| `items.json` | 아이템 조합 (CDragon 실패 시 fallback) |
 
 ## 프로젝트 구조
 
 ```
 src/
   main/
-    main.js      # Electron 메인: 오버레이 창, 단축키, IPC
-    lcu.js       # LCU 락파일/프로세스 탐지 + 게임 단계 폴링
-  preload.js     # 안전한 API 노출 + 데이터 로드
+    main.js        # Electron 메인: 오버레이 창, 단축키, IPC, 데이터 갱신
+    lcu.js         # LCU 락파일/프로세스 탐지 + 게임 단계 폴링
+    datasource.js  # Community Dragon + MetaTFT fetch/캐시/파싱 + fallback
+  preload.js       # 안전한 API 노출 + 번들 데이터 로드
   renderer/
-    overlay.html # 오버레이 UI
+    overlay.html   # 오버레이 UI
     overlay.css
-    overlay.js   # 탭/확률/계산기/조합/특성/아이템 렌더
-  data/          # 패치 편집용 참고 데이터(JSON)
+    overlay.js     # 탭/확률/계산기/조합/특성/아이템 렌더
+  data/            # fallback 및 편집용 참고 데이터(JSON)
 ```
 
 ## 라이선스

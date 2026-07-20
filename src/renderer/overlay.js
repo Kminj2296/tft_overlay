@@ -1,8 +1,41 @@
 'use strict';
 
-const { data } = window.overlay;
+// 번들 데이터로 시작 → 라이브(Community Dragon/MetaTFT) 도착 시 교체
+let data = window.overlay.data || {};
 
 const COST_NAMES = ['1코스트', '2코스트', '3코스트', '4코스트', '5코스트'];
+
+function renderAll() {
+  renderOdds();
+  renderComps();
+  renderTraits();
+  refreshItemFilter();
+  renderItems(document.getElementById('item-filter').value || '');
+}
+
+window.overlay.onDataUpdated((live) => {
+  if (live && typeof live === 'object') {
+    data = { ...data, ...live };
+    renderAll();
+    updateSourceBadge(live.meta);
+  }
+});
+
+window.overlay.onDataError((msg) => {
+  const el = document.getElementById('source');
+  if (el) el.textContent = `데이터 오류: ${msg}`;
+});
+
+function updateSourceBadge(meta) {
+  const el = document.getElementById('source');
+  if (!el || !meta) return;
+  const s = meta.status || {};
+  const setTxt = meta.setName ? `세트 ${meta.setNumber}` : '';
+  const cd = s.cdragon === 'live' ? 'CDragon✓' : s.cdragon === 'cache' ? 'CDragon(캐시)' : 'CDragon✕';
+  const mt = s.metatft === 'live' ? 'MetaTFT✓' : s.metatft === 'cache' ? 'MetaTFT(캐시)' : 'MetaTFT✕(번들)';
+  el.textContent = [setTxt, cd, mt].filter(Boolean).join(' · ');
+  el.title = s.metatftError ? `MetaTFT: ${s.metatftError}` : '';
+}
 
 // --- Tabs -----------------------------------------------------------------
 
@@ -102,18 +135,19 @@ function renderComps() {
     card.className = 'comp-card';
     const items = (c.carryItems || []).map((i) => `<span class="chip">${i}</span>`).join('');
     const units = (c.units || []).map((u) => `<span class="chip">${u}</span>`).join('');
+    const traits = (c.traits || []).map((t) => `<span class="chip">${t}</span>`).join('');
+    const win = c.winRate ? `<span class="k"> · 1등률 ${c.winRate}</span>` : '';
     card.innerHTML = `
       <div class="comp-head">
-        <span class="tier-badge tier-${c.tier}">${c.tier}</span>
+        <span class="tier-badge tier-${c.tier || 'A'}">${c.tier || 'A'}</span>
         <span class="comp-name">${c.name}</span>
       </div>
-      <div class="line"><span class="k">운영:</span> ${c.playstyle || ''}</div>
-      <div class="line"><span class="k">캐리:</span> ${c.carry || ''}</div>
-      <div class="chips">${items}</div>
-      <div class="line"><span class="k">구성:</span></div>
-      <div class="chips">${units}</div>
-      <div class="line"><span class="k">레벨링:</span> ${c.levelPlan || ''}</div>
-      <div class="line"><span class="k">배치:</span> ${c.positioning || ''}</div>`;
+      ${c.playstyle ? `<div class="line"><span class="k">운영:</span> ${c.playstyle}${win}</div>` : ''}
+      ${traits ? `<div class="chips">${traits}</div>` : ''}
+      ${units ? `<div class="line"><span class="k">구성:</span></div><div class="chips">${units}</div>` : ''}
+      ${items ? `<div class="line"><span class="k">추천 아이템:</span></div><div class="chips">${items}</div>` : ''}
+      ${c.levelPlan ? `<div class="line"><span class="k">레벨링:</span> ${c.levelPlan}</div>` : ''}
+      ${c.positioning ? `<div class="line"><span class="k">배치:</span> ${c.positioning}</div>` : ''}`;
     list.appendChild(card);
   });
 }
@@ -127,12 +161,19 @@ function renderTraits() {
   traits.forEach((t) => {
     const card = document.createElement('div');
     card.className = 'trait-card';
-    const bps = (t.breakpoints || [])
-      .map(
-        (b) => `<div class="bp"><span class="count">${b.count}</span><span>${b.effect}</span></div>`
-      )
-      .join('');
-    card.innerHTML = `<div class="trait-name">${t.name}</div>${bps}`;
+    const hasEffectText = (t.breakpoints || []).some((b) => b.effect);
+    let body;
+    if (hasEffectText) {
+      body = (t.breakpoints || [])
+        .map((b) => `<div class="bp"><span class="count">${b.count}</span><span>${b.effect}</span></div>`)
+        .join('');
+    } else {
+      const counts = (t.breakpoints || [])
+        .map((b) => `<span class="count">${b.count}</span>`)
+        .join(' ');
+      body = `<div class="bp">${counts}</div>${t.desc ? `<div class="line">${t.desc}</div>` : ''}`;
+    }
+    card.innerHTML = `<div class="trait-name">${t.name}</div>${body}`;
     list.appendChild(card);
   });
 }
@@ -156,17 +197,23 @@ function renderItems(filter) {
     });
 }
 
-function setupItemFilter() {
-  const sel = document.getElementById('item-filter');
+const itemFilterSel = document.getElementById('item-filter');
+
+function refreshItemFilter() {
+  const current = itemFilterSel.value;
   const comps = (data.items && data.items.components) || [];
+  itemFilterSel.innerHTML = '<option value="">전체</option>';
   comps.forEach((c) => {
     const opt = document.createElement('option');
     opt.value = c;
     opt.textContent = c;
-    sel.appendChild(opt);
+    itemFilterSel.appendChild(opt);
   });
-  sel.addEventListener('change', () => renderItems(sel.value));
+  // 이전 선택 유지(존재할 때)
+  if (comps.includes(current)) itemFilterSel.value = current;
 }
+
+itemFilterSel.addEventListener('change', () => renderItems(itemFilterSel.value));
 
 // --- LCU status + phase ---------------------------------------------------
 
@@ -214,10 +261,16 @@ document.getElementById('opacity').addEventListener('input', (e) => {
 
 document.getElementById('quit').addEventListener('click', () => window.overlay.quit());
 
+const refreshBtn = document.getElementById('refresh');
+if (refreshBtn) {
+  refreshBtn.addEventListener('click', () => {
+    refreshBtn.classList.add('spin');
+    document.getElementById('source').textContent = '갱신 중…';
+    window.overlay.refresh();
+    setTimeout(() => refreshBtn.classList.remove('spin'), 1200);
+  });
+}
+
 // --- Init -----------------------------------------------------------------
 
-renderOdds();
-renderComps();
-renderTraits();
-setupItemFilter();
-renderItems('');
+renderAll();

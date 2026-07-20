@@ -9,6 +9,7 @@ const {
   screen,
 } = require('electron');
 const { LcuConnector } = require('./lcu');
+const { loadAll } = require('./datasource');
 
 let overlayWindow = null;
 let clickThrough = false;
@@ -70,6 +71,19 @@ function registerShortcuts() {
   globalShortcut.register('CommandOrControl+Shift+H', toggleVisibility);
 }
 
+async function refreshData(force = false) {
+  const dataDir = path.join(__dirname, '..', 'data');
+  const cacheDir = path.join(app.getPath('userData'), 'cache');
+  try {
+    const data = await loadAll({ dataDir, cacheDir, force });
+    if (overlayWindow) overlayWindow.webContents.send('data-updated', data);
+    return data;
+  } catch (e) {
+    if (overlayWindow) overlayWindow.webContents.send('data-error', String(e.message || e));
+    return null;
+  }
+}
+
 function startLcu() {
   lcu = new LcuConnector({ pollInterval: 2000 });
   lcu.on('connection', (connected) => {
@@ -85,6 +99,9 @@ app.whenReady().then(() => {
   createOverlayWindow();
   registerShortcuts();
   startLcu();
+
+  // 창이 콘텐츠를 다 읽은 뒤 데이터 전송 (캐시 우선 → 라이브 갱신)
+  overlayWindow.webContents.once('did-finish-load', () => refreshData(false));
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createOverlayWindow();
@@ -110,5 +127,7 @@ ipcMain.on('set-ignore-mouse', (_e, ignore) => {
 ipcMain.on('set-opacity', (_e, value) => {
   if (overlayWindow) overlayWindow.setOpacity(Math.max(0.2, Math.min(1, value)));
 });
+
+ipcMain.on('refresh-data', () => refreshData(true));
 
 ipcMain.on('quit-app', () => app.quit());
