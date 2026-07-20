@@ -446,6 +446,10 @@ function renderHexBoard(positions) {
   const ROW_LABEL = { 0: '뒷열 (캐리)', 3: '앞열 (탱커, 적 방향)' };
   let rows = '';
   for (let r = 0; r < 4; r++) {
+    // 홀수 행은 반 칸 밀어서 브릭(벽돌) 패턴으로 만든다. relative 오프셋 대신
+    // 15칸짜리 그리드에서 각 칸의 grid-column을 직접 계산해 배치하면 칸끼리
+    // 겹치거나 썸네일이 잘리는 문제 없이 항상 정확한 크기로 맞는다.
+    const shift = r % 2 === 1 ? 1 : 0;
     let cells = '';
     for (let c = 0; c < 7; c++) {
       const units = byCell[`${r}-${c}`] || [];
@@ -456,10 +460,9 @@ function renderHexBoard(positions) {
             : `<span class="board-label" title="${u.name}">${u.name}</span>`
         )
         .join('');
-      cells += `<div class="board-cell">${content}</div>`;
+      const gridStart = c * 2 + 1 + shift;
+      cells += `<div class="board-cell" style="grid-column:${gridStart} / span 2">${content}</div>`;
     }
-    // 실제 TFT 보드처럼 한 줄씩 반 칸 어긋나게(브릭 패턴) 배치하려고
-    // 행마다 wrap div로 묶어 CSS에서 nth-of-type로 오프셋을 준다.
     rows += `
       <div class="board-row-wrap">
         ${ROW_LABEL[r] ? `<div class="board-row-label">${ROW_LABEL[r]}</div>` : ''}
