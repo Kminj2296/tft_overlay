@@ -526,8 +526,8 @@ button.chip-unit:hover {
   justify-content: space-between;
 }
 
-/* 배치도 — 한 줄씩 반 칸 어긋나는 브릭 패턴. 15칸 그리드에서 각 칸의
-   grid-column을 JS가 직접 지정해 겹침/잘림 없이 항상 정확히 맞춘다. */
+/* 배치도 — 각 줄을 중앙 정렬하고, 줄마다 좌/우로 반 칸씩 대칭 오프셋을 줘서
+   브릭(육각) 패턴을 만든다. 보드가 항상 중앙에 균형 있게 놓인다. */
 .board-grid {
   margin-top: 4px;
 }
@@ -540,11 +540,18 @@ button.chip-unit:hover {
   margin: 6px 0 2px;
 }
 .board-row {
-  display: grid;
-  grid-template-columns: repeat(15, 1fr);
-  gap: 3px;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.board-row.shift-left {
+  transform: translateX(-3.2%);
+}
+.board-row.shift-right {
+  transform: translateX(3.2%);
 }
 .board-cell {
+  flex: 0 0 12%;
   aspect-ratio: 1;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border);

@@ -447,10 +447,10 @@ function renderHexBoard(positions) {
   const ROW_LABEL = { 3: '앞열 (탱커, 적 방향)', 0: '뒷열 (캐리)' };
   let rows = '';
   for (let r = 3; r >= 0; r--) {
-    // 홀수 행은 반 칸 밀어서 브릭(벽돌) 패턴으로 만든다. relative 오프셋 대신
-    // 15칸짜리 그리드에서 각 칸의 grid-column을 직접 계산해 배치하면 칸끼리
-    // 겹치거나 썸네일이 잘리는 문제 없이 항상 정확한 크기로 맞는다.
-    const shift = r % 2 === 1 ? 1 : 0;
+    // 각 줄은 flex로 중앙 정렬하고, 브릭(벽돌) 패턴은 줄마다 좌/우로 반 칸씩
+    // 대칭 오프셋을 줘서 만든다. 이렇게 하면 보드가 항상 중앙에 균형 있게
+    // 놓이고 썸네일이 칸 중앙에 정확히 들어간다.
+    const shiftClass = r % 2 === 0 ? 'shift-left' : 'shift-right';
     let cells = '';
     for (let c = 0; c < 7; c++) {
       const units = byCell[`${r}-${c}`] || [];
@@ -461,13 +461,12 @@ function renderHexBoard(positions) {
             : `<span class="board-label" title="${u.name}">${u.name}</span>`
         )
         .join('');
-      const gridStart = c * 2 + 1 + shift;
-      cells += `<div class="board-cell" style="grid-column:${gridStart} / span 2">${content}</div>`;
+      cells += `<div class="board-cell">${content}</div>`;
     }
     rows += `
       <div class="board-row-wrap">
         ${ROW_LABEL[r] ? `<div class="board-row-label">${ROW_LABEL[r]}</div>` : ''}
-        <div class="board-row">${cells}</div>
+        <div class="board-row ${shiftClass}">${cells}</div>
       </div>`;
   }
   return `
