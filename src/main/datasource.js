@@ -312,17 +312,6 @@ function normalizeCluster(id, c, stat, maps) {
     .map((api) => translateTrait(api, maps.traitByApi))
     .filter((v, i, arr) => arr.indexOf(v) === i);
 
-  const nameEntries = Array.isArray(c.name)
-    ? c.name.slice().sort((a, b) => (b.score || 0) - (a.score || 0))
-    : [];
-  const topTrait = nameEntries.find((n) => n.type === 'trait');
-  const topUnit = nameEntries.find((n) => n.type === 'unit');
-  const traitLabel = topTrait ? translateTrait(topTrait.name, maps.traitByApi) : '';
-  const unitLabel = topUnit
-    ? translateUnit(topUnit.name, maps.champByApi).name
-    : (units[0] && units[0].name) || '조합';
-  const name = [traitLabel, unitLabel].filter(Boolean).join(' ') + ' 조합';
-
   const builds = Array.isArray(c.builds)
     ? c.builds.slice().sort((a, b) => (b.count || 0) - (a.count || 0))
     : [];
@@ -331,6 +320,33 @@ function normalizeCluster(id, c, stat, maps) {
     items: (Array.isArray(b.buildName) ? b.buildName : []).map((i) =>
       translateItem(i, maps.itemByApi)
     ),
+  }));
+
+  // 이름은 MetaTFT가 매긴 "특성+유닛" 스코어 기준인데, 실제 아이템을 가장 많이
+  // 받는 캐리(itemBuilds[0], 표본 수 기준 1위 빌드)와 다를 때가 있어 헷갈릴 수
+  // 있다. 그래서 이름의 유닛 부분은 실제 캐리를 우선 쓴다.
+  const nameEntries = Array.isArray(c.name)
+    ? c.name.slice().sort((a, b) => (b.score || 0) - (a.score || 0))
+    : [];
+  const topTrait = nameEntries.find((n) => n.type === 'trait');
+  const traitLabel = topTrait ? translateTrait(topTrait.name, maps.traitByApi) : '';
+  const carryUnit = itemBuilds[0] ? itemBuilds[0].unit : units[0] || null;
+  const unitLabel = (carryUnit && carryUnit.name) || '조합';
+  const name = [traitLabel, unitLabel].filter(Boolean).join(' ') + ' 조합';
+
+  // stars: 3성을 노리는 핵심 유닛(우선순위 순). 표시용으로만 쓰고 원본 순서 유지.
+  const starNames = new Set(
+    String(Array.isArray(c.stars) ? c.stars.join(',') : '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  const starUnits = Array.isArray(c.stars)
+    ? c.stars.map((api) => translateUnit(api, maps.champByApi))
+    : [];
+  const unitsWithStar = units.map((u) => ({
+    ...u,
+    isStarTarget: [...starNames].some((api) => translateUnit(api, maps.champByApi).name === u.name),
   }));
 
   const winRate = stat ? fmtPct(stat.top1) : '';
@@ -345,10 +361,11 @@ function normalizeCluster(id, c, stat, maps) {
       `평균 등수 ${avgPlacement.toFixed(2)}` +
       (top4Rate ? ` · Top4 ${top4Rate}` : '') +
       ` · 표본 ${sampleCount.toLocaleString('ko-KR')}게임`,
-    carry: itemBuilds[0] ? itemBuilds[0].unit.name : (units[0] && units[0].name) || '',
+    carry: carryUnit,
     carryItems: itemBuilds[0] ? itemBuilds[0].items : [],
     itemBuilds,
-    units,
+    starUnits,
+    units: unitsWithStar,
     traits,
     winRate,
     sampleCount,
@@ -558,6 +575,8 @@ function normalizeCompDetail(json, maps = {}) {
     positions = Object.values(r.positioning.units)
       .map((u) => {
         if (!u || !u.unit || !Array.isArray(u.positions) || !u.positions.length) return null;
+        // 훈련 인형/소품 같은 실제 챔피언이 아닌 유닛은 배치판에서 제외.
+        if (!champByApi[u.unit]) return null;
         const top = u.positions.slice().sort((a, b) => (b.count || 0) - (a.count || 0))[0];
         const rc = cellToRowCol(top.cell);
         if (!rc) return null;

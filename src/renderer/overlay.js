@@ -157,6 +157,11 @@ function buildCompCard(c) {
   const traits = (c.traits || []).map(chipHtml).join('');
   const win = c.winRate ? `<span class="k"> · 1등률 ${c.winRate}</span>` : '';
 
+  // 자동 생성된 조합 이름의 유닛 부분이 실제 캐리와 다르게 보일 수 있어(예:
+  // 특성 위주로 이름이 붙어 헷갈림), 실제 캐리(아이템 표본이 가장 많은 유닛)를
+  // 별도 줄로 명확히 표시한다.
+  const carryHtml = c.carry ? unitChipHtml(c.carry) : '';
+
   // MetaTFT 실데이터는 유닛별 추천 빌드(itemBuilds)를 준다. 없으면(번들 예시
   // 데이터) 단일 캐리 아이템 목록(carryItems)으로 대체 표시한다.
   let itemsHtml = '';
@@ -185,8 +190,9 @@ function buildCompCard(c) {
       <span class="comp-name">${c.name}</span>
     </div>
     ${c.playstyle ? `<div class="line"><span class="k">운영:</span> ${c.playstyle}${win}</div>` : ''}
+    ${carryHtml ? `<div class="line"><span class="k">캐리:</span> ${carryHtml}</div>` : ''}
     ${traits ? `<div class="chips">${traits}</div>` : ''}
-    ${units ? `<div class="line"><span class="k">구성:</span></div><div class="chips">${units}</div>` : ''}
+    ${units ? `<div class="line"><span class="k">구성 (★3 = 3성 목표):</span></div><div class="chips">${units}</div>` : ''}
     ${itemsHtml ? `<div class="line"><span class="k">추천 아이템:</span></div>${itemsHtml}` : ''}
     ${c.levelPlan ? `<div class="line"><span class="k">레벨링:</span> ${c.levelPlan}</div>` : ''}
     ${positionBtn ? `<div class="line">${positionBtn}</div>` : ''}`;
@@ -324,7 +330,8 @@ function unitChipHtml(item) {
     item && typeof item === 'object' && item.icon
       ? `<img class="chip-icon" src="${item.icon}" alt="" loading="lazy" onerror="this.remove()" />`
       : '';
-  return `<button type="button" class="chip chip-unit" data-champ="${name}">${icon}${name}</button>`;
+  const star = item && typeof item === 'object' && item.isStarTarget ? '<span class="star-badge">★3</span>' : '';
+  return `<button type="button" class="chip chip-unit" data-champ="${name}">${icon}${name}${star}</button>`;
 }
 
 function openChampModal(name) {
@@ -409,7 +416,13 @@ function renderHexBoard(positions) {
         .join('');
       cells += `<div class="board-cell">${content}</div>`;
     }
-    rows += `<div class="board-row-label">${ROW_LABEL[r] || ''}</div><div class="board-row">${cells}</div>`;
+    // 실제 TFT 보드처럼 한 줄씩 반 칸 어긋나게(브릭 패턴) 배치하려고
+    // 행마다 wrap div로 묶어 CSS에서 nth-of-type로 오프셋을 준다.
+    rows += `
+      <div class="board-row-wrap">
+        ${ROW_LABEL[r] ? `<div class="board-row-label">${ROW_LABEL[r]}</div>` : ''}
+        <div class="board-row">${cells}</div>
+      </div>`;
   }
   return `
     <h3>배치</h3>

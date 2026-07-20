@@ -302,6 +302,7 @@ h3 {
   overflow: hidden;
 }
 .odds-fill {
+  display: block;
   height: 100%;
   border-radius: 4px;
   transition: width 0.25s ease;
@@ -435,6 +436,12 @@ button.chip-unit:hover {
   border-color: var(--accent-2);
   color: var(--accent-2);
 }
+.star-badge {
+  color: var(--c5);
+  font-size: 9px;
+  font-weight: 700;
+  margin-left: 2px;
+}
 
 /* 아이템 통계 탭 */
 .item-stat-row {
@@ -514,9 +521,17 @@ button.chip-unit:hover {
   justify-content: space-between;
 }
 
-/* 배치도 (4행 x 7열 보드 근사) */
+/* 배치도 — 실제 TFT 보드처럼 한 줄씩 반 칸 어긋나는 육각형 격자 근사 */
 .board-grid {
   margin-top: 4px;
+  padding-right: 7.15%; /* 어긋난 줄이 오른쪽으로 밀려도 안 잘리게 여유 공간 */
+}
+.board-row-wrap {
+  margin-bottom: 3px;
+}
+.board-row-wrap:nth-of-type(2n) .board-row {
+  position: relative;
+  left: 7.15%; /* 반 칸(1/14) 만큼 오른쪽으로 오프셋 */
 }
 .board-row-label {
   font-size: 10px;
@@ -532,7 +547,7 @@ button.chip-unit:hover {
   aspect-ratio: 1;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -544,7 +559,7 @@ button.chip-unit:hover {
   object-fit: cover;
 }
 .board-label {
-  font-size: 8px;
+  font-size: 7px;
   text-align: center;
   padding: 1px;
   color: var(--accent-2);
