@@ -132,6 +132,18 @@ levelSel.addEventListener('change', renderOdds);
 
 // --- Comps ----------------------------------------------------------------
 
+// 라이브 데이터(MetaTFT+CDragon 조인)는 유닛/아이템을 {name, icon} 객체로 주고,
+// 번들 예시 데이터(comps.json)는 아직 이름 문자열만 준다. 둘 다 처리한다.
+function chipHtml(item) {
+  if (item && typeof item === 'object' && item.name) {
+    const icon = item.icon
+      ? `<img class="chip-icon" src="${item.icon}" alt="" loading="lazy" onerror="this.remove()" />`
+      : '';
+    return `<span class="chip">${icon}${item.name}</span>`;
+  }
+  return `<span class="chip">${item}</span>`;
+}
+
 function renderComps() {
   const list = document.getElementById('comps-list');
   const comps = (data.comps && data.comps.comps) || [];
@@ -139,8 +151,8 @@ function renderComps() {
   comps.forEach((c) => {
     const card = document.createElement('div');
     card.className = 'comp-card';
-    const units = (c.units || []).map((u) => `<span class="chip">${u}</span>`).join('');
-    const traits = (c.traits || []).map((t) => `<span class="chip">${t}</span>`).join('');
+    const units = (c.units || []).map(chipHtml).join('');
+    const traits = (c.traits || []).map(chipHtml).join('');
     const win = c.winRate ? `<span class="k"> · 1등률 ${c.winRate}</span>` : '';
 
     // MetaTFT 실데이터는 유닛별 추천 빌드(itemBuilds)를 준다. 없으면(번들 예시
@@ -150,15 +162,13 @@ function renderComps() {
       itemsHtml = c.itemBuilds
         .map(
           (b) =>
-            `<div class="line"><span class="k">${b.unit}:</span> ${b.items
-              .map((i) => `<span class="chip">${i}</span>`)
+            `<div class="chips item-build-row">${chipHtml(b.unit)}<span class="arrow">→</span>${b.items
+              .map(chipHtml)
               .join('')}</div>`
         )
         .join('');
     } else if (Array.isArray(c.carryItems) && c.carryItems.length) {
-      itemsHtml = `<div class="chips">${c.carryItems
-        .map((i) => `<span class="chip">${i}</span>`)
-        .join('')}</div>`;
+      itemsHtml = `<div class="chips">${c.carryItems.map(chipHtml).join('')}</div>`;
     }
 
     card.innerHTML = `
@@ -204,19 +214,33 @@ function renderTraits() {
 
 // --- Items ----------------------------------------------------------------
 
+// 라이브 데이터는 {name, icon}, 번들 예시 데이터는 이름 문자열 — 둘 다 처리.
+function labelOf(item) {
+  return item && typeof item === 'object' ? item.name : item;
+}
+
+function itemThumbHtml(item, extraClass) {
+  const label = labelOf(item);
+  const icon =
+    item && typeof item === 'object' && item.icon
+      ? `<img class="item-icon" src="${item.icon}" alt="" loading="lazy" onerror="this.remove()" />`
+      : '';
+  return `<span class="item-thumb${extraClass ? ` ${extraClass}` : ''}">${icon}${label}</span>`;
+}
+
 function renderItems(filter) {
   const list = document.getElementById('items-list');
   const recipes = (data.items && data.items.recipes) || [];
   list.innerHTML = '';
   recipes
-    .filter((r) => !filter || r.a === filter || r.b === filter)
+    .filter((r) => !filter || labelOf(r.a) === filter || labelOf(r.b) === filter)
     .forEach((r) => {
       const row = document.createElement('div');
       row.className = 'item-row';
       row.innerHTML = `
-        <span>${r.a}</span><span class="plus">+</span>
-        <span>${r.b}</span><span class="eq">=</span>
-        <span class="res">${r.result}</span>`;
+        ${itemThumbHtml(r.a)}<span class="plus">+</span>
+        ${itemThumbHtml(r.b)}<span class="eq">=</span>
+        ${itemThumbHtml(r.result, 'res')}`;
       list.appendChild(row);
     });
 }
@@ -228,13 +252,14 @@ function refreshItemFilter() {
   const comps = (data.items && data.items.components) || [];
   itemFilterSel.innerHTML = '<option value="">전체</option>';
   comps.forEach((c) => {
+    const label = labelOf(c);
     const opt = document.createElement('option');
-    opt.value = c;
-    opt.textContent = c;
+    opt.value = label;
+    opt.textContent = label;
     itemFilterSel.appendChild(opt);
   });
   // 이전 선택 유지(존재할 때)
-  if (comps.includes(current)) itemFilterSel.value = current;
+  if (comps.map(labelOf).includes(current)) itemFilterSel.value = current;
 }
 
 itemFilterSel.addEventListener('change', () => renderItems(itemFilterSel.value));

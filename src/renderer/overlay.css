@@ -324,12 +324,36 @@ h3 {
   margin-top: 4px;
 }
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   background: rgba(200, 164, 90, 0.15);
   border: 1px solid rgba(200, 164, 90, 0.3);
   color: var(--accent);
   font-size: 10.5px;
-  padding: 2px 6px;
+  padding: 2px 6px 2px 2px;
   border-radius: 10px;
+}
+.chip:has(> .chip-icon) {
+  padding-left: 2px;
+}
+.chip:not(:has(> .chip-icon)) {
+  padding-left: 6px;
+}
+.chip-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.item-build-row {
+  align-items: center;
+}
+.item-build-row .arrow {
+  color: var(--muted);
+  font-size: 10px;
+  margin: 0 2px;
 }
 
 /* Traits */
@@ -369,12 +393,26 @@ h3 {
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
+  flex-wrap: wrap;
 }
 .item-row .plus,
 .item-row .eq {
   color: var(--muted);
 }
-.item-row .res {
+.item-thumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.item-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+.item-thumb.res {
   color: var(--accent);
   font-weight: 600;
   margin-left: auto;

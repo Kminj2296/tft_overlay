@@ -98,28 +98,47 @@ function pickLatestSet(cdragon) {
   return withChamps.reduce((a, b) => (b.number > a.number ? b : a));
 }
 
+// "용병" 이벤트 아이템 등 일부는 한글화가 안 돼 name이 "tft_item_name_xxx" 같은
+// 원본 로컬라이제이션 키 그대로 온다. 이런 항목은 조합표에서 제외한다.
+function looksUntranslated(name) {
+  return typeof name === 'string' && name.includes('_') && /^[a-z0-9_]+$/i.test(name);
+}
+
+// CDragon 데이터의 icon 경로(게임 내부 대소문자 경로, .dds/.tex 확장자)를
+// 실제로 접근 가능한 raw.communitydragon.org PNG URL로 바꾼다.
+function resolveIconUrl(iconPath) {
+  if (!iconPath || typeof iconPath !== 'string') return null;
+  const normalized = iconPath.toLowerCase().replace(/\.(dds|tex)$/i, '.png');
+  return `https://raw.communitydragon.org/latest/game/${normalized}`;
+}
+
 function parseItems(cdragon) {
   const items = Array.isArray(cdragon.items) ? cdragon.items : [];
-  const nameByApi = {};
-  for (const it of items) if (it.apiName) nameByApi[it.apiName] = it.name;
+  const byApi = {};
+  for (const it of items) {
+    if (it.apiName && it.name && !looksUntranslated(it.name)) {
+      byApi[it.apiName] = { name: it.name, icon: resolveIconUrl(it.icon) };
+    }
+  }
 
-  const components = new Set();
+  const componentsByName = new Map();
   const recipes = [];
   for (const it of items) {
     const comp = it.composition;
-    if (Array.isArray(comp) && comp.length === 2) {
-      const a = nameByApi[comp[0]] || comp[0];
-      const b = nameByApi[comp[1]] || comp[1];
-      if (a && b && it.name) {
-        recipes.push({ a, b, result: it.name });
-        components.add(a);
-        components.add(b);
+    if (Array.isArray(comp) && comp.length === 2 && it.name && !looksUntranslated(it.name)) {
+      const a = byApi[comp[0]];
+      const b = byApi[comp[1]];
+      if (a && b) {
+        recipes.push({ a, b, result: { name: it.name, icon: resolveIconUrl(it.icon) } });
+        componentsByName.set(a.name, a);
+        componentsByName.set(b.name, b);
       }
     }
   }
   return {
-    components: [...components].sort(),
+    components: [...componentsByName.values()].sort((x, y) => x.name.localeCompare(y.name, 'ko')),
     recipes,
+    byApi,
   };
 }
 
@@ -156,26 +175,32 @@ function stripTags(s) {
   return String(s)
     .replace(/<[^>]+>/g, '')
     .replace(/%i:[^%]+%/g, '')
-    .replace(/\s+/g, ' ')
+    // CDragon 특성 설명은 "@변수명@" 템플릿 토큰을 치환 전 그대로 담고 있고,
+    // 실제 수치는 활성화 단계(effects)별로 달라 여기서는 정확히 계산할 수
+    // 없다. 괄호로 감싼 템플릿 조각과 남은 토큰을 제거해 최소한 읽히게 한다.
+    .replace(/\([^()]*@[^()]*\)/g, '')
+    .replace(/@[^@]+@%?/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,)])/g, '$1')
     .trim();
 }
 
 // MetaTFT는 유닛/특성/아이템을 "TFT17_Jax" 같은 내부 apiName으로만 준다.
-// 화면에 표시할 한글 이름은 Community Dragon에서 apiName -> name 맵으로 만든다.
-function buildApiNameMaps(cdragon, set) {
+// 화면에 표시할 한글 이름(+아이콘)은 Community Dragon에서 apiName -> {name,icon}
+// 맵으로 만든다. 아이템 맵은 parseItems()가 이미 만든 것을 그대로 재사용한다.
+function buildApiNameMaps(set, itemByApi) {
   const champByApi = {};
   if (set && Array.isArray(set.champions)) {
-    for (const c of set.champions) if (c.apiName && c.name) champByApi[c.apiName] = c.name;
+    for (const c of set.champions)
+      if (c.apiName && c.name && !looksUntranslated(c.name))
+        champByApi[c.apiName] = { name: c.name, icon: resolveIconUrl(c.icon) };
   }
   const traitByApi = {};
   if (set && Array.isArray(set.traits)) {
-    for (const t of set.traits) if (t.apiName && t.name) traitByApi[t.apiName] = t.name;
+    for (const t of set.traits)
+      if (t.apiName && t.name && !looksUntranslated(t.name)) traitByApi[t.apiName] = t.name;
   }
-  const itemByApi = {};
-  if (Array.isArray(cdragon.items)) {
-    for (const it of cdragon.items) if (it.apiName && it.name) itemByApi[it.apiName] = it.name;
-  }
-  return { champByApi, traitByApi, itemByApi };
+  return { champByApi, traitByApi, itemByApi: itemByApi || {} };
 }
 
 function parseCdragon(cdragon) {
@@ -184,10 +209,10 @@ function parseCdragon(cdragon) {
   return {
     setNumber: set ? set.number : null,
     setName: set ? set.name : null,
-    items,
+    items: { components: items.components, recipes: items.recipes },
     traits: set ? parseTraits(set) : [],
     champions: set ? parseChampions(set) : [],
-    ...buildApiNameMaps(cdragon, set),
+    ...buildApiNameMaps(set, items.byApi),
   };
 }
 
@@ -216,8 +241,10 @@ function stripTftPrefix(apiName) {
     .trim();
 }
 
+// 유닛/아이템은 {name, icon} 객체로 반환한다(썸네일 표시용). 특성은 아이콘이
+// 필요 없어 문자열 그대로 반환한다.
 function translateUnit(apiName, champByApi) {
-  return champByApi[apiName] || stripTftPrefix(apiName);
+  return champByApi[apiName] || { name: stripTftPrefix(apiName), icon: null };
 }
 
 function translateTrait(apiName, traitByApi) {
@@ -226,7 +253,7 @@ function translateTrait(apiName, traitByApi) {
 }
 
 function translateItem(apiName, itemByApi) {
-  return itemByApi[apiName] || stripTftPrefix(apiName);
+  return itemByApi[apiName] || { name: stripTftPrefix(apiName), icon: null };
 }
 
 function buildStatsByCluster(statsJson) {
@@ -273,7 +300,9 @@ function normalizeCluster(id, c, stat, maps) {
   const topTrait = nameEntries.find((n) => n.type === 'trait');
   const topUnit = nameEntries.find((n) => n.type === 'unit');
   const traitLabel = topTrait ? translateTrait(topTrait.name, maps.traitByApi) : '';
-  const unitLabel = topUnit ? translateUnit(topUnit.name, maps.champByApi) : units[0] || '조합';
+  const unitLabel = topUnit
+    ? translateUnit(topUnit.name, maps.champByApi).name
+    : (units[0] && units[0].name) || '조합';
   const name = [traitLabel, unitLabel].filter(Boolean).join(' ') + ' 조합';
 
   const builds = Array.isArray(c.builds)
@@ -298,7 +327,7 @@ function normalizeCluster(id, c, stat, maps) {
       `평균 등수 ${avgPlacement.toFixed(2)}` +
       (top4Rate ? ` · Top4 ${top4Rate}` : '') +
       ` · 표본 ${sampleCount.toLocaleString('ko-KR')}게임`,
-    carry: itemBuilds[0] ? itemBuilds[0].unit : units[0] || '',
+    carry: itemBuilds[0] ? itemBuilds[0].unit.name : (units[0] && units[0].name) || '',
     carryItems: itemBuilds[0] ? itemBuilds[0].items : [],
     itemBuilds,
     units,
