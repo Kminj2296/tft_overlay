@@ -16,9 +16,8 @@ function renderAll() {
   renderComps();
   renderChampionPicker();
   renderRecommendations();
-  renderTraits();
-  refreshItemFilter();
-  renderItems(document.getElementById('item-filter').value || '');
+  refreshBuildChampFilter();
+  renderBuilds();
 }
 
 window.overlay.onDataUpdated((live) => {
@@ -270,83 +269,35 @@ document.getElementById('held-clear').addEventListener('click', () => {
   renderRecommendations();
 });
 
-// --- Traits ---------------------------------------------------------------
-
-function renderTraits() {
-  const list = document.getElementById('traits-list');
-  const traits = (data.traits && data.traits.traits) || [];
-  list.innerHTML = '';
-  traits.forEach((t) => {
-    const card = document.createElement('div');
-    card.className = 'trait-card';
-    const hasEffectText = (t.breakpoints || []).some((b) => b.effect);
-    let body;
-    if (hasEffectText) {
-      body = (t.breakpoints || [])
-        .map((b) => `<div class="bp"><span class="count">${b.count}</span><span>${b.effect}</span></div>`)
-        .join('');
-    } else {
-      const counts = (t.breakpoints || [])
-        .map((b) => `<span class="count">${b.count}</span>`)
-        .join(' ');
-      body = `<div class="bp">${counts}</div>${t.desc ? `<div class="line">${t.desc}</div>` : ''}`;
-    }
-    card.innerHTML = `<div class="trait-name">${t.name}</div>${body}`;
-    list.appendChild(card);
-  });
-}
-
-// --- Items ----------------------------------------------------------------
+// --- 챔피언 빌드: 챔피언별 아이템 통계 --------------------------------------
+// MetaTFT의 unit_items_processed 엔드포인트 연동 예정. 실제 응답 구조를
+// 확인한 뒤 구현한다 (지금은 챔피언 선택 UI만 준비).
 
 // 라이브 데이터는 {name, icon}, 번들 예시 데이터는 이름 문자열 — 둘 다 처리.
 function labelOf(item) {
   return item && typeof item === 'object' ? item.name : item;
 }
 
-function itemThumbHtml(item, extraClass) {
-  const label = labelOf(item);
-  const icon =
-    item && typeof item === 'object' && item.icon
-      ? `<img class="item-icon" src="${item.icon}" alt="" loading="lazy" onerror="this.remove()" />`
-      : '';
-  return `<span class="item-thumb${extraClass ? ` ${extraClass}` : ''}">${icon}${label}</span>`;
-}
-
-function renderItems(filter) {
-  const list = document.getElementById('items-list');
-  const recipes = (data.items && data.items.recipes) || [];
-  list.innerHTML = '';
-  recipes
-    .filter((r) => !filter || labelOf(r.a) === filter || labelOf(r.b) === filter)
-    .forEach((r) => {
-      const row = document.createElement('div');
-      row.className = 'item-row';
-      row.innerHTML = `
-        ${itemThumbHtml(r.a)}<span class="plus">+</span>
-        ${itemThumbHtml(r.b)}<span class="eq">=</span>
-        ${itemThumbHtml(r.result, 'res')}`;
-      list.appendChild(row);
-    });
-}
-
-const itemFilterSel = document.getElementById('item-filter');
-
-function refreshItemFilter() {
-  const current = itemFilterSel.value;
-  const comps = (data.items && data.items.components) || [];
-  itemFilterSel.innerHTML = '<option value="">전체</option>';
-  comps.forEach((c) => {
-    const label = labelOf(c);
+function refreshBuildChampFilter() {
+  const sel = document.getElementById('build-champ-filter');
+  const current = sel.value;
+  const champs = data.champions || [];
+  sel.innerHTML = '<option value="">선택하세요</option>';
+  champs.forEach((c) => {
     const opt = document.createElement('option');
-    opt.value = label;
-    opt.textContent = label;
-    itemFilterSel.appendChild(opt);
+    opt.value = c.name;
+    opt.textContent = c.name;
+    sel.appendChild(opt);
   });
-  // 이전 선택 유지(존재할 때)
-  if (comps.map(labelOf).includes(current)) itemFilterSel.value = current;
+  if (champs.some((c) => c.name === current)) sel.value = current;
 }
 
-itemFilterSel.addEventListener('change', () => renderItems(itemFilterSel.value));
+function renderBuilds() {
+  const list = document.getElementById('builds-list');
+  list.innerHTML = '<p class="hint">챔피언별 아이템 통계는 준비 중입니다.</p>';
+}
+
+document.getElementById('build-champ-filter').addEventListener('change', renderBuilds);
 
 // --- LCU status + phase ---------------------------------------------------
 

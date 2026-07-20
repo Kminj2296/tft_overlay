@@ -35,8 +35,7 @@
         <button class="tab active" data-tab="rolls">롤 확률</button>
         <button class="tab" data-tab="comps">조합</button>
         <button class="tab" data-tab="recommend">추천</button>
-        <button class="tab" data-tab="traits">특성</button>
-        <button class="tab" data-tab="items">아이템</button>
+        <button class="tab" data-tab="builds">챔피언 빌드</button>
       </nav>
 
       <main id="content" class="no-drag">
@@ -97,20 +96,15 @@
           <div id="recommend-list"></div>
         </section>
 
-        <!-- 특성 -->
-        <section class="panel" data-panel="traits">
-          <div id="traits-list"></div>
-        </section>
-
-        <!-- 아이템 -->
-        <section class="panel" data-panel="items">
+        <!-- 챔피언 빌드: 챔피언별 아이템 통계 -->
+        <section class="panel" data-panel="builds">
           <div class="row">
-            <label for="item-filter">조합 재료</label>
-            <select id="item-filter">
-              <option value="">전체</option>
+            <label for="build-champ-filter">챔피언</label>
+            <select id="build-champ-filter">
+              <option value="">선택하세요</option>
             </select>
           </div>
-          <div id="items-list"></div>
+          <div id="builds-list"></div>
         </section>
       </main>
 
