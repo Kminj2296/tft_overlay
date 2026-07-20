@@ -484,6 +484,25 @@ function renderLevelTiming(levels) {
   return `<h3>레벨업 타이밍</h3><div class="chips">${chips}</div>`;
 }
 
+// 레벨별 추천 구성 — 레벨업하며 어떤 유닛을 갖춰가는지를 레벨별 아이콘 줄로 표시.
+function renderLevelBoards(levelBoards) {
+  if (!levelBoards || !levelBoards.length) return '';
+  const rows = levelBoards
+    .map((lb) => {
+      const icons = lb.units
+        .map((u) =>
+          u.icon
+            ? `<img class="lvl-unit-icon" src="${u.icon}" alt="${u.name}" title="${u.name}" loading="lazy" onerror="this.remove()" />`
+            : `<span class="chip">${u.name}</span>`
+        )
+        .join('');
+      const avg = lb.avg != null ? `<span class="k">평균 ${lb.avg}등</span>` : '';
+      return `<div class="lvl-board-row"><span class="lvl-num">${lb.level}렙</span><span class="lvl-units">${icons}</span>${avg}</div>`;
+    })
+    .join('');
+  return `<h3>레벨별 추천 구성</h3>${rows}`;
+}
+
 async function openPositionModal(compId, compName) {
   const modal = document.getElementById('champ-modal');
   document.getElementById('champ-modal-title').textContent = `${compName} · 배치`;
@@ -499,9 +518,10 @@ async function openPositionModal(compId, compName) {
     return;
   }
 
-  const { positions, levels } = res.detail;
+  const { positions, levels, levelBoards } = res.detail;
   let html = '';
   html += positions && positions.length ? renderHexBoard(positions) : '<p class="hint">배치 데이터가 없습니다.</p>';
+  html += renderLevelBoards(levelBoards);
   html += renderLevelTiming(levels);
   body.innerHTML = html;
 }

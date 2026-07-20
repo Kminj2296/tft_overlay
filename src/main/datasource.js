@@ -626,8 +626,47 @@ function normalizeCompDetail(json, maps = {}) {
       .sort((a, b) => a.level - b.level);
   }
 
-  if (!positions && !levels) return null;
-  return { positions: positions || [], levels: levels || [] };
+  const levelBoards = buildLevelBoards(r, champByApi);
+
+  if (!positions && !levels && !levelBoards.length) return null;
+  return { positions: positions || [], levels: levels || [], levelBoards };
+}
+
+// 레벨별 추천 구성(레벨업하며 어떤 유닛을 추가하는지). early_options(저렙,
+// key="4","5"...)와 options(고렙, key="6","7"...)를 합쳐, 레벨별로 표본이 가장
+// 많은(=가장 흔한) 구성을 뽑는다. early_options는 unit_list, options는
+// units_list 필드에 유닛을 "&"로 연결해 담는다.
+function buildLevelBoards(r, champByApi) {
+  const merged = {}; // level(string) -> {listStr, avg, count}
+  const consume = (obj, unitField) => {
+    if (!obj || typeof obj !== 'object') return;
+    for (const [lvl, arr] of Object.entries(obj)) {
+      if (!Array.isArray(arr) || !arr.length) continue;
+      const best = arr.reduce((m, o) => ((o.count || 0) > (m.count || 0) ? o : m), arr[0]);
+      const listStr = best[unitField];
+      if (!listStr) continue;
+      if (!merged[lvl] || (best.count || 0) > merged[lvl].count) {
+        merged[lvl] = { listStr, avg: best.avg, count: best.count || 0 };
+      }
+    }
+  };
+  consume(r.early_options, 'unit_list');
+  consume(r.options, 'units_list');
+
+  return Object.keys(merged)
+    .map(Number)
+    .filter((n) => !Number.isNaN(n))
+    .sort((a, b) => a - b)
+    .map((lvl) => {
+      const m = merged[String(lvl)];
+      const units = String(m.listStr)
+        .split('&')
+        .map((s) => s.trim())
+        .filter((api) => champByApi[api])
+        .map((api) => translateUnit(api, champByApi));
+      return { level: lvl, units, avg: m.avg != null ? Number(m.avg.toFixed(2)) : null };
+    })
+    .filter((x) => x.units.length);
 }
 
 // --- Cache ----------------------------------------------------------------
