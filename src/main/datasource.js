@@ -28,7 +28,7 @@ const METATFT_COMPS_URL =
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6시간
 
-function httpGetJson(url, { headers = {}, timeout = 15000, redirects = 3 } = {}) {
+function httpGetJson(url, { headers = {}, timeout = 25000, redirects = 3 } = {}) {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
@@ -294,6 +294,53 @@ function readBundled(dataDir, name) {
   }
 }
 
+// --- Parallel fetch helpers -------------------------------------------------
+
+async function loadCdragon({ cacheDir, force, gCache, status }) {
+  if (!force && gCache && nowMs() - gCache.ts < CACHE_TTL_MS) {
+    status.cdragon = 'cache';
+    return gCache.value;
+  }
+  try {
+    const json = await fetchFirstOk(CDRAGON_URLS);
+    const parsed = parseCdragon(json);
+    writeCache(cacheDir, 'cdragon', parsed);
+    status.cdragon = 'live';
+    return parsed;
+  } catch (_) {
+    if (gCache) {
+      status.cdragon = 'cache';
+      return gCache.value;
+    }
+    return null;
+  }
+}
+
+async function loadComps({ cacheDir, force, cCache, status }) {
+  if (!force && cCache && nowMs() - cCache.ts < CACHE_TTL_MS) {
+    status.metatft = 'cache';
+    return cCache.value;
+  }
+  try {
+    const json = await httpGetJson(METATFT_COMPS_URL, {
+      headers: { Referer: 'https://www.metatft.com/', Origin: 'https://www.metatft.com' },
+      timeout: 25000,
+    });
+    const normalized = normalizeComps(json);
+    if (!normalized) throw new Error('metatft: 응답 형식을 해석하지 못함');
+    writeCache(cacheDir, 'comps', normalized);
+    status.metatft = 'live';
+    return normalized;
+  } catch (err) {
+    status.metatftError = String(err.message || err);
+    if (cCache) {
+      status.metatft = 'cache';
+      return cCache.value;
+    }
+    return null;
+  }
+}
+
 // --- Public loader --------------------------------------------------------
 
 /**
@@ -305,55 +352,15 @@ function readBundled(dataDir, name) {
 async function loadAll({ dataDir, cacheDir, force = false }) {
   const status = { cdragon: 'bundled', metatft: 'bundled' };
 
-  // 1) Community Dragon (game data)
-  let game = null;
   const gCache = readCache(cacheDir, 'cdragon');
-  if (!force && gCache && nowMs() - gCache.ts < CACHE_TTL_MS) {
-    game = gCache.value;
-    status.cdragon = 'cache';
-  } else {
-    game = await fetchFirstOk(CDRAGON_URLS)
-      .then((json) => {
-        const parsed = parseCdragon(json);
-        writeCache(cacheDir, 'cdragon', parsed);
-        status.cdragon = 'live';
-        return parsed;
-      })
-      .catch(() => (gCache ? ((status.cdragon = 'cache'), gCache.value) : null));
-  }
-
-  // champion name map for comp normalization (id/apiName -> localized name)
-  const champByName = {};
-  if (game && Array.isArray(game.champions)) {
-    for (const ch of game.champions) champByName[ch.name] = ch.name;
-  }
-
-  // 2) MetaTFT (comps) — 비공식, 실패 허용
-  let comps = null;
   const cCache = readCache(cacheDir, 'comps');
-  if (!force && cCache && nowMs() - cCache.ts < CACHE_TTL_MS) {
-    comps = cCache.value;
-    status.metatft = 'cache';
-  } else {
-    comps = await httpGetJson(METATFT_COMPS_URL, {
-      headers: { Referer: 'https://www.metatft.com/', Origin: 'https://www.metatft.com' },
-    })
-      .then((json) => {
-        const normalized = normalizeComps(json, champByName);
-        if (!normalized) throw new Error('metatft: 응답 형식을 해석하지 못함');
-        writeCache(cacheDir, 'comps', normalized);
-        status.metatft = 'live';
-        return normalized;
-      })
-      .catch((err) => {
-        status.metatftError = String(err.message || err);
-        if (cCache) {
-          status.metatft = 'cache';
-          return cCache.value;
-        }
-        return null;
-      });
-  }
+
+  // Community Dragon과 MetaTFT는 서로 의존성이 없으니 병렬로 요청한다.
+  // 느린 네트워크에서 순차 요청 시 최대 대기 시간이 두 배가 되는 것을 방지.
+  const [game, comps] = await Promise.all([
+    loadCdragon({ cacheDir, force, gCache, status }),
+    loadComps({ cacheDir, force, cCache, status }),
+  ]);
 
   // 3) 조립 + fallback (bundled)
   const bundledItems = readBundled(dataDir, 'items');

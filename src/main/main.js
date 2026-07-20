@@ -32,6 +32,9 @@ function createOverlayWindow() {
     fullscreenable: false,
     minWidth: 300,
     minHeight: 360,
+    // macOS: 포커스가 없는 창의 첫 클릭이 "창 활성화"로만 소비되고 버튼까지
+    // 전달되지 않는 문제를 막는다. 오버레이 창에서는 필수 옵션.
+    acceptFirstMouse: true,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
