@@ -39,6 +39,9 @@ function createOverlayWindow() {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // preload가 번들 JSON을 fs로 읽어야 해서 샌드박스를 끈다.
+      // contextIsolation은 유지되므로 렌더러(웹페이지)는 여전히 격리된다.
+      sandbox: false,
     },
   });
 
