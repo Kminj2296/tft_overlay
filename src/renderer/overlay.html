@@ -35,7 +35,7 @@
         <button class="tab active" data-tab="rolls">롤 확률</button>
         <button class="tab" data-tab="comps">조합</button>
         <button class="tab" data-tab="recommend">추천</button>
-        <button class="tab" data-tab="builds">챔피언 빌드</button>
+        <button class="tab" data-tab="items">아이템</button>
       </nav>
 
       <main id="content" class="no-drag">
@@ -96,17 +96,31 @@
           <div id="recommend-list"></div>
         </section>
 
-        <!-- 챔피언 빌드: 챔피언별 아이템 통계 -->
-        <section class="panel" data-panel="builds">
+        <!-- 아이템 통계: 기본/유물/찬란한 구분 -->
+        <section class="panel" data-panel="items">
           <div class="row">
-            <label for="build-champ-filter">챔피언</label>
-            <select id="build-champ-filter">
-              <option value="">선택하세요</option>
+            <label for="item-category">분류</label>
+            <select id="item-category">
+              <option value="">전체</option>
+              <option value="basic">기본</option>
+              <option value="artifact">유물/세트 특수</option>
+              <option value="radiant">찬란한</option>
             </select>
           </div>
-          <div id="builds-list"></div>
+          <div id="items-list"></div>
         </section>
       </main>
+
+      <!-- 챔피언 클릭 시 상세 통계 팝업 (개별 아이템 + 3아이템 조합) -->
+      <div id="champ-modal" class="modal-backdrop hidden">
+        <div class="modal-box">
+          <div class="modal-head">
+            <span id="champ-modal-title"></span>
+            <button id="champ-modal-close" class="mini-btn" type="button">✕</button>
+          </div>
+          <div id="champ-modal-body"></div>
+        </div>
+      </div>
 
       <footer id="hints" class="no-drag">
         <span id="source" class="source" title="">데이터 로딩 중…</span>

@@ -16,8 +16,7 @@ function renderAll() {
   renderComps();
   renderChampionPicker();
   renderRecommendations();
-  refreshBuildChampFilter();
-  renderBuilds();
+  renderItemStats();
 }
 
 window.overlay.onDataUpdated((live) => {
@@ -135,6 +134,10 @@ levelSel.addEventListener('change', renderOdds);
 
 // 라이브 데이터(MetaTFT+CDragon 조인)는 유닛/아이템을 {name, icon} 객체로 주고,
 // 번들 예시 데이터(comps.json)는 아직 이름 문자열만 준다. 둘 다 처리한다.
+function labelOf(item) {
+  return item && typeof item === 'object' ? item.name : item;
+}
+
 function chipHtml(item) {
   if (item && typeof item === 'object' && item.name) {
     const icon = item.icon
@@ -149,7 +152,8 @@ function chipHtml(item) {
 function buildCompCard(c) {
   const card = document.createElement('div');
   card.className = 'comp-card';
-  const units = (c.units || []).map(chipHtml).join('');
+  // 유닛(챔피언) 칩은 클릭하면 개별 아이템/3아이템 조합 통계 팝업이 뜬다.
+  const units = (c.units || []).map(unitChipHtml).join('');
   const traits = (c.traits || []).map(chipHtml).join('');
   const win = c.winRate ? `<span class="k"> · 1등률 ${c.winRate}</span>` : '';
 
@@ -160,7 +164,7 @@ function buildCompCard(c) {
     itemsHtml = c.itemBuilds
       .map(
         (b) =>
-          `<div class="chips item-build-row">${chipHtml(b.unit)}<span class="arrow">→</span>${b.items
+          `<div class="chips item-build-row">${unitChipHtml(b.unit)}<span class="arrow">→</span>${b.items
             .map(chipHtml)
             .join('')}</div>`
       )
@@ -269,35 +273,109 @@ document.getElementById('held-clear').addEventListener('click', () => {
   renderRecommendations();
 });
 
-// --- 챔피언 빌드: 챔피언별 아이템 통계 --------------------------------------
-// MetaTFT의 unit_items_processed 엔드포인트 연동 예정. 실제 응답 구조를
-// 확인한 뒤 구현한다 (지금은 챔피언 선택 UI만 준비).
+// --- 아이템 통계 (기본/유물·세트 특수/찬란한) -------------------------------
 
-// 라이브 데이터는 {name, icon}, 번들 예시 데이터는 이름 문자열 — 둘 다 처리.
-function labelOf(item) {
-  return item && typeof item === 'object' ? item.name : item;
-}
+const ITEM_CATEGORY_LABEL = { basic: '기본', artifact: '유물/세트 특수', radiant: '찬란한' };
 
-function refreshBuildChampFilter() {
-  const sel = document.getElementById('build-champ-filter');
-  const current = sel.value;
-  const champs = data.champions || [];
-  sel.innerHTML = '<option value="">선택하세요</option>';
-  champs.forEach((c) => {
-    const opt = document.createElement('option');
-    opt.value = c.name;
-    opt.textContent = c.name;
-    sel.appendChild(opt);
+function renderItemStats() {
+  const list = document.getElementById('items-list');
+  const cat = document.getElementById('item-category').value;
+  const stats = data.itemStats || [];
+  if (!stats.length) {
+    list.innerHTML = '<p class="hint">아이템 통계를 아직 불러오지 못했습니다.</p>';
+    return;
+  }
+  const rows = cat ? stats.filter((s) => s.category === cat) : stats;
+  list.innerHTML = '';
+  if (!rows.length) {
+    list.innerHTML = '<p class="hint">해당 분류의 아이템이 없습니다.</p>';
+    return;
+  }
+  rows.forEach((s) => {
+    const row = document.createElement('div');
+    row.className = 'item-stat-row';
+    const icon = s.icon
+      ? `<img class="item-stat-icon" src="${s.icon}" alt="" loading="lazy" onerror="this.remove()" />`
+      : '';
+    row.innerHTML = `
+      ${icon}
+      <span class="item-stat-name">${s.name}</span>
+      <span class="item-stat-cat">${ITEM_CATEGORY_LABEL[s.category] || ''}</span>
+      <span class="item-stat-avg">${s.avgPlacement}등</span>`;
+    list.appendChild(row);
   });
-  if (champs.some((c) => c.name === current)) sel.value = current;
 }
 
-function renderBuilds() {
-  const list = document.getElementById('builds-list');
-  list.innerHTML = '<p class="hint">챔피언별 아이템 통계는 준비 중입니다.</p>';
+document.getElementById('item-category').addEventListener('change', renderItemStats);
+
+// --- 챔피언 클릭 → 개별 아이템 통계 + 3아이템 조합 통계 팝업 -----------------
+
+// 조합 카드의 유닛 칩을 클릭 가능하게 만들기 위한 전용 렌더러(chipHtml과 달리
+// data-champ 속성을 붙여 이벤트 위임으로 클릭을 잡는다).
+function unitChipHtml(item) {
+  const name = labelOf(item);
+  const icon =
+    item && typeof item === 'object' && item.icon
+      ? `<img class="chip-icon" src="${item.icon}" alt="" loading="lazy" onerror="this.remove()" />`
+      : '';
+  return `<button type="button" class="chip chip-unit" data-champ="${name}">${icon}${name}</button>`;
 }
 
-document.getElementById('build-champ-filter').addEventListener('change', renderBuilds);
+function openChampModal(name) {
+  const modal = document.getElementById('champ-modal');
+  document.getElementById('champ-modal-title').textContent = name;
+  const body = document.getElementById('champ-modal-body');
+
+  const unitStat = (data.unitBuilds || []).find((u) => u.name === name);
+  const comboStat = (data.championCombos || {})[name];
+
+  let html = '';
+  if (unitStat) {
+    html += `<div class="line"><span class="k">평균 등수:</span> ${unitStat.avgPlacement}${
+      unitStat.pickRate ? ` · 픽률 ${unitStat.pickRate}` : ''
+    } · 표본 ${unitStat.sampleCount.toLocaleString('ko-KR')}게임</div>`;
+    if (unitStat.items && unitStat.items.length) {
+      html += `<h3>개별 아이템 (인기순)</h3>`;
+      html += unitStat.items
+        .map((it) => {
+          const badge =
+            it.avgPlacement != null ? `<span class="k"> (전체 평균 ${it.avgPlacement}등)</span>` : '';
+          return `<div class="line">${chipHtml(it)}${badge}</div>`;
+        })
+        .join('');
+    }
+  }
+  if (comboStat && comboStat.combos && comboStat.combos.length) {
+    html += `<h3>3아이템 조합 (인기순)</h3>`;
+    html += comboStat.combos
+      .map(
+        (c) =>
+          `<div class="line combo-row"><span class="chips">${c.items
+            .map(chipHtml)
+            .join('')}</span><span class="k">평균 ${c.avgPlacement}등 · ${c.count.toLocaleString(
+            'ko-KR'
+          )}건</span></div>`
+      )
+      .join('');
+  }
+  if (!html) {
+    html = '<p class="hint">이 챔피언의 통계 데이터를 찾지 못했습니다 (표본 부족일 수 있어요).</p>';
+  }
+  body.innerHTML = html;
+  modal.classList.remove('hidden');
+}
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip-unit');
+  if (btn && btn.dataset.champ) openChampModal(btn.dataset.champ);
+});
+
+document.getElementById('champ-modal-close').addEventListener('click', () => {
+  document.getElementById('champ-modal').classList.add('hidden');
+});
+document.getElementById('champ-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'champ-modal') document.getElementById('champ-modal').classList.add('hidden');
+});
 
 // --- LCU status + phase ---------------------------------------------------
 

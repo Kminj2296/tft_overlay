@@ -29,6 +29,10 @@ const METATFT_STATS_URL =
   `${METATFT_BASE}/comps_stats?queue=1100&patch=current&days=3` +
   '&rank=CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM&permit_filter_adjustment=true';
 const METATFT_DATA_URL = `${METATFT_BASE}/comps_data?queue=1100`;
+const METATFT_RANK_QS =
+  'queue=1100&patch=current&days=3&rank=CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM&permit_filter_adjustment=true';
+const METATFT_UNIT_ITEMS_URL = `${METATFT_BASE}/unit_items_processed?${METATFT_RANK_QS}`;
+const METATFT_ITEMS_MATCHES_URL = `https://api-hc.metatft.com/tft-stat-api/items_matches?${METATFT_RANK_QS}`;
 const METATFT_HEADERS = { Referer: 'https://www.metatft.com/', Origin: 'https://www.metatft.com' };
 const METATFT_MIN_SAMPLE = 300; // 표본이 너무 적은 클러스터(노이즈) 제외
 
@@ -363,6 +367,140 @@ function normalizeMetaComps(statsJson, dataJson, maps = {}) {
   return comps.length ? comps : null;
 }
 
+// --- 챔피언별 아이템 통계 (unit_items_processed + items_matches) -----------
+//
+// unit_items_processed: 챔피언별 { avg, pick(픽률), items:[{itemName}, ...상위10] }
+// items_matches: 아이템별 전역 순위 분포 { itemName, places:[1등..8등 횟수] }
+//                -> 가중평균으로 "이 아이템을 든 게임들의 평균 등수" 계산
+
+function avgPlacementFromPlaces(places) {
+  if (!Array.isArray(places) || places.length < 8) return null;
+  const total = places.reduce((a, b) => a + b, 0);
+  if (!total) return null;
+  const weighted = places.reduce((sum, count, i) => sum + count * (i + 1), 0);
+  return weighted / total;
+}
+
+function buildItemStatsByApi(itemsMatchesJson) {
+  const arr = itemsMatchesJson && Array.isArray(itemsMatchesJson.results) ? itemsMatchesJson.results : [];
+  const byApi = {};
+  for (const r of arr) {
+    if (!r || !r.itemName) continue;
+    const avg = avgPlacementFromPlaces(r.places);
+    if (avg != null) byApi[r.itemName] = avg;
+  }
+  return byApi;
+}
+
+function normalizeUnitItems(unitItemsJson, itemsMatchesJson, maps = {}) {
+  const champByApi = maps.champByApi || {};
+  const itemByApi = maps.itemByApi || {};
+  const units = unitItemsJson && unitItemsJson.units;
+  if (!units || typeof units !== 'object') return null;
+
+  const itemAvgByApi = buildItemStatsByApi(itemsMatchesJson);
+
+  const result = Object.values(units)
+    .map((u) => {
+      const avgPlacement = num(u.avg);
+      if (!u || !u.unit || avgPlacement == null) return null;
+      const champ = translateUnit(u.unit, champByApi);
+      const items = (Array.isArray(u.items) ? u.items : [])
+        .slice(0, 10)
+        .map((it) => {
+          const item = translateItem(it.itemName, itemByApi);
+          const itemAvg = itemAvgByApi[it.itemName];
+          return { ...item, avgPlacement: itemAvg != null ? Number(itemAvg.toFixed(2)) : null };
+        });
+      return {
+        name: champ.name,
+        icon: champ.icon,
+        avgPlacement: Number(avgPlacement.toFixed(2)),
+        pickRate: num(u.pick) != null ? fmtPct(u.pick) : '',
+        sampleCount: u.count || 0,
+        items,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.avgPlacement - b.avgPlacement);
+
+  return result.length ? result : null;
+}
+
+// apiName 패턴으로 아이템 분류 (CDragon에 명시적 카테고리 필드가 없어 휴리스틱
+// 사용 — "찬란한"은 이름에 Radiant가 들어감, 세트 전용 프리픽스(TFT17_Item_)는
+// 유물/문장 등 특수 아이템으로 취급). 실제와 다르면 조정 필요.
+function categorizeItemApi(apiName) {
+  if (/radiant/i.test(apiName)) return 'radiant';
+  if (/^TFT\d+_Item_/.test(apiName)) return 'artifact';
+  return 'basic';
+}
+
+// 아이템 탭용 전역 아이템 통계 (기본/유물/찬란한 구분, 평균 등수순)
+function normalizeItemStats(itemsMatchesJson, itemByApi) {
+  const arr =
+    itemsMatchesJson && Array.isArray(itemsMatchesJson.results) ? itemsMatchesJson.results : [];
+  const rows = arr
+    .map((r) => {
+      if (!r || !r.itemName) return null;
+      const avg = avgPlacementFromPlaces(r.places);
+      if (avg == null) return null;
+      const item = translateItem(r.itemName, itemByApi);
+      const sampleCount = Array.isArray(r.places) ? r.places.reduce((a, b) => a + b, 0) : 0;
+      return {
+        name: item.name,
+        icon: item.icon,
+        category: categorizeItemApi(r.itemName),
+        avgPlacement: Number(avg.toFixed(2)),
+        sampleCount,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.avgPlacement - b.avgPlacement);
+  return rows.length ? rows : null;
+}
+
+// 챔피언별 3아이템 조합 통계 — comps_data의 클러스터별 builds(유닛+3아이템+표본
+// 수+평균등수)를 전체 클러스터에서 챔피언 단위로 집계한다. MetaTFT가 상위
+// 메타 조합에서 수집한 표본이라 "인기 있는 메타 빌드" 관점에 가깝다.
+function aggregateChampionBuilds(dataJson, maps) {
+  const clusterDetails =
+    dataJson && dataJson.results && dataJson.results.data && dataJson.results.data.cluster_details;
+  if (!clusterDetails || typeof clusterDetails !== 'object') return null;
+
+  const byUnitApi = {};
+  for (const c of Object.values(clusterDetails)) {
+    const builds = Array.isArray(c.builds) ? c.builds : [];
+    for (const b of builds) {
+      if (!b || !b.unit || !Array.isArray(b.buildName) || !b.buildName.length) continue;
+      const key = b.buildName.slice().sort().join('|');
+      if (!byUnitApi[b.unit]) byUnitApi[b.unit] = {};
+      const bucket = byUnitApi[b.unit];
+      if (!bucket[key]) bucket[key] = { items: b.buildName, count: 0, placeSum: 0 };
+      bucket[key].count += b.count || 0;
+      bucket[key].placeSum += (b.avg || 0) * (b.count || 0);
+    }
+  }
+
+  const champByApi = (maps && maps.champByApi) || {};
+  const itemByApi = (maps && maps.itemByApi) || {};
+  const result = {};
+  for (const [unitApi, combos] of Object.entries(byUnitApi)) {
+    const champ = translateUnit(unitApi, champByApi);
+    const list = Object.values(combos)
+      .filter((x) => x.count > 0)
+      .map((x) => ({
+        items: x.items.map((i) => translateItem(i, itemByApi)),
+        count: x.count,
+        avgPlacement: Number((x.placeSum / x.count).toFixed(2)),
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+    if (list.length) result[champ.name] = { name: champ.name, icon: champ.icon, combos: list };
+  }
+  return Object.keys(result).length ? result : null;
+}
+
 function placementToTier(avg) {
   if (avg == null) return 'A';
   if (avg <= 4.2) return 'S';
@@ -434,11 +572,16 @@ async function loadCdragon({ cacheDir, force, gCache, status }) {
 // 여기서는 순수 fetch만 담당해 병렬성을 유지한다).
 async function fetchMetaTftRaw(status) {
   try {
-    const [statsJson, dataJson] = await Promise.all([
+    // items_matches는 보조 데이터라 실패해도 나머지를 막지 않는다(catch로 null).
+    const [statsJson, dataJson, unitItemsJson, itemsMatchesJson] = await Promise.all([
       httpGetJson(METATFT_STATS_URL, { headers: METATFT_HEADERS, timeout: 25000 }),
       httpGetJson(METATFT_DATA_URL, { headers: METATFT_HEADERS, timeout: 25000 }),
+      httpGetJson(METATFT_UNIT_ITEMS_URL, { headers: METATFT_HEADERS, timeout: 25000 }),
+      httpGetJson(METATFT_ITEMS_MATCHES_URL, { headers: METATFT_HEADERS, timeout: 25000 }).catch(
+        () => null
+      ),
     ]);
-    return { statsJson, dataJson };
+    return { statsJson, dataJson, unitItemsJson, itemsMatchesJson };
   } catch (err) {
     status.metatftError = String(err.message || err);
     return null;
@@ -458,6 +601,9 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
 
   const gCache = readCache(cacheDir, 'cdragon');
   const cCache = readCache(cacheDir, 'comps');
+  const uCache = readCache(cacheDir, 'unitBuilds');
+  const iCache = readCache(cacheDir, 'itemStats');
+  const bCache = readCache(cacheDir, 'championCombos');
   const useCachedComps = !force && cCache && nowMs() - cCache.ts < CACHE_TTL_MS;
 
   // CDragon 파싱(맵 생성)과 MetaTFT 원본 fetch는 서로 의존성이 없으니 병렬 진행.
@@ -469,16 +615,22 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
   ]);
 
   let comps = null;
+  let unitBuilds = null;
+  let itemStats = null;
+  let championCombos = null;
   if (useCachedComps) {
     comps = cCache.value;
+    unitBuilds = uCache ? uCache.value : null;
+    itemStats = iCache ? iCache.value : null;
+    championCombos = bCache ? bCache.value : null;
     status.metatft = 'cache';
   } else if (metaRaw) {
+    const maps = game
+      ? { champByApi: game.champByApi, traitByApi: game.traitByApi, itemByApi: game.itemByApi }
+      : {};
     try {
-      const maps = game
-        ? { champByApi: game.champByApi, traitByApi: game.traitByApi, itemByApi: game.itemByApi }
-        : {};
       const normalized = normalizeMetaComps(metaRaw.statsJson, metaRaw.dataJson, maps);
-      if (!normalized) throw new Error('metatft: 응답 구조가 예상과 다름(정규화 실패)');
+      if (!normalized) throw new Error('metatft: 응답 구조가 예상과 다름(조합 정규화 실패)');
       writeCache(cacheDir, 'comps', normalized);
       status.metatft = 'live';
       comps = normalized;
@@ -489,25 +641,61 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
         status.metatft = 'cache';
       }
     }
+    try {
+      const normalizedUnits = normalizeUnitItems(
+        metaRaw.unitItemsJson,
+        metaRaw.itemsMatchesJson,
+        maps
+      );
+      if (normalizedUnits) {
+        writeCache(cacheDir, 'unitBuilds', normalizedUnits);
+        unitBuilds = normalizedUnits;
+      } else if (uCache) {
+        unitBuilds = uCache.value;
+      }
+    } catch (_) {
+      if (uCache) unitBuilds = uCache.value;
+    }
+    try {
+      const normalizedItemStats = normalizeItemStats(metaRaw.itemsMatchesJson, maps.itemByApi || {});
+      if (normalizedItemStats) {
+        writeCache(cacheDir, 'itemStats', normalizedItemStats);
+        itemStats = normalizedItemStats;
+      } else if (iCache) {
+        itemStats = iCache.value;
+      }
+    } catch (_) {
+      if (iCache) itemStats = iCache.value;
+    }
+    try {
+      const combos = aggregateChampionBuilds(metaRaw.dataJson, maps);
+      if (combos) {
+        writeCache(cacheDir, 'championCombos', combos);
+        championCombos = combos;
+      } else if (bCache) {
+        championCombos = bCache.value;
+      }
+    } catch (_) {
+      if (bCache) championCombos = bCache.value;
+    }
   } else if (cCache) {
     comps = cCache.value;
+    unitBuilds = uCache ? uCache.value : null;
+    itemStats = iCache ? iCache.value : null;
+    championCombos = bCache ? bCache.value : null;
     status.metatft = 'cache';
   }
 
   // 3) 조립 + fallback (bundled)
-  const bundledItems = readBundled(dataDir, 'items');
-  const bundledTraits = readBundled(dataDir, 'traits');
   const bundledComps = readBundled(dataDir, 'comps');
 
   const result = {
     rollOdds: readBundled(dataDir, 'rollOdds'),
     poolSizes: readBundled(dataDir, 'poolSizes'),
-    items:
-      game && game.items && game.items.recipes.length
-        ? { components: game.items.components, recipes: game.items.recipes }
-        : bundledItems,
-    traits: game && game.traits.length ? { traits: game.traits } : bundledTraits,
     comps: comps ? { comps } : bundledComps,
+    unitBuilds: unitBuilds || [],
+    itemStats: itemStats || [],
+    championCombos: championCombos || {},
     champions: game ? game.champions : [],
     meta: {
       setNumber: game ? game.setNumber : null,
@@ -526,4 +714,11 @@ function fetchFirstOk(urls, i = 0) {
   });
 }
 
-module.exports = { loadAll, parseCdragon, normalizeMetaComps };
+module.exports = {
+  loadAll,
+  parseCdragon,
+  normalizeMetaComps,
+  normalizeUnitItems,
+  normalizeItemStats,
+  aggregateChampionBuilds,
+};
