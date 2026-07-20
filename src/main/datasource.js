@@ -201,9 +201,16 @@ function stripTags(s) {
 function buildApiNameMaps(set, itemByApi) {
   const champByApi = {};
   if (set && Array.isArray(set.champions)) {
-    for (const c of set.champions)
-      if (c.apiName && c.name && !looksUntranslated(c.name))
-        champByApi[c.apiName] = { name: c.name, icon: resolveIconUrl(c.icon) };
+    // TFT 팀 플래너 덱 코드는 character_id(apiName) 알파벳 순으로 매긴
+    // 1부터 시작하는 16진수 인덱스를 쓴다(공개된 부분 스펙, 아이템/배치는
+    // 인코딩 방법이 알려져 있지 않아 챔피언 슬롯만 담는다).
+    const sorted = set.champions
+      .filter((c) => c.apiName && c.name && !looksUntranslated(c.name))
+      .slice()
+      .sort((a, b) => a.apiName.localeCompare(b.apiName));
+    sorted.forEach((c, i) => {
+      champByApi[c.apiName] = { name: c.name, icon: resolveIconUrl(c.icon), deckIndex: i + 1 };
+    });
   }
   const traitByApi = {};
   if (set && Array.isArray(set.traits)) {
@@ -794,6 +801,8 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
     meta: {
       setNumber: game ? game.setNumber : null,
       setName: game ? game.setName : null,
+      // 덱 코드 접미사 형식(예: "TFTSet17"). setNumber가 없으면 코드 생성 불가.
+      setCode: game && game.setNumber != null ? `TFTSet${game.setNumber}` : null,
       status,
       updatedAt: nowMs(),
     },

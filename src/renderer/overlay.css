@@ -210,6 +210,11 @@ hr {
   color: var(--text);
   border-color: var(--accent);
 }
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
 /* Champion picker (추천 탭) */
 .champ-grid {

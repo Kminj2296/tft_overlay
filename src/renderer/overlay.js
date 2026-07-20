@@ -183,6 +183,11 @@ function buildCompCard(c) {
   const positionBtn = c.id
     ? `<button type="button" class="mini-btn position-btn" data-comp-id="${c.id}" data-comp-name="${c.name}">배치·레벨 타이밍 보기</button>`
     : '';
+  // 덱 코드는 챔피언 슬롯만 담는 반쪽짜리 스펙(아이템/배치 없음, 비공식) —
+  // 실제 게임 Team Planner에 붙여넣어 확인 필요.
+  const deckCodeBtn = c.id
+    ? `<button type="button" class="mini-btn deck-code-btn" data-comp-id="${c.id}">덱 코드 복사</button>`
+    : '';
 
   card.innerHTML = `
     <div class="comp-head">
@@ -195,9 +200,46 @@ function buildCompCard(c) {
     ${units ? `<div class="line"><span class="k">구성 (★3 = 3성 목표):</span></div><div class="chips">${units}</div>` : ''}
     ${itemsHtml ? `<div class="line"><span class="k">추천 아이템:</span></div>${itemsHtml}` : ''}
     ${c.levelPlan ? `<div class="line"><span class="k">레벨링:</span> ${c.levelPlan}</div>` : ''}
-    ${positionBtn ? `<div class="line">${positionBtn}</div>` : ''}`;
+    ${positionBtn || deckCodeBtn ? `<div class="line btn-row">${positionBtn}${deckCodeBtn}</div>` : ''}`;
   return card;
 }
+
+// 챔피언 슬롯만 담는 TFT Team Planner 덱 코드 (비공식/부분 스펙).
+// character_id(apiName) 알파벳 순 1-based 인덱스를 16진수 2자리로 사용.
+function buildDeckCode(comp) {
+  const setCode = data.meta && data.meta.setCode;
+  if (!setCode || !Array.isArray(comp.units) || !comp.units.length) return null;
+  const slots = comp.units.slice(0, 10).map((u) => {
+    const idx = u && typeof u === 'object' ? u.deckIndex : null;
+    return idx ? idx.toString(16).toUpperCase().padStart(2, '0') : null;
+  });
+  if (slots.some((s) => s == null)) return null;
+  while (slots.length < 10) slots.push('00');
+  return `01${slots.join('')}${setCode}`;
+}
+
+async function copyDeckCode(compId, btn) {
+  const original = btn.textContent;
+  const comp = ((data.comps && data.comps.comps) || []).find((c) => c.id === compId);
+  const code = comp ? buildDeckCode(comp) : null;
+  if (!code) {
+    btn.textContent = '코드 생성 실패';
+    setTimeout(() => (btn.textContent = original), 1500);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(code);
+    btn.textContent = '복사됨!';
+  } catch (_) {
+    btn.textContent = '복사 실패';
+  }
+  setTimeout(() => (btn.textContent = original), 1500);
+}
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.deck-code-btn');
+  if (btn && btn.dataset.compId) copyDeckCode(btn.dataset.compId, btn);
+});
 
 function renderComps() {
   const list = document.getElementById('comps-list');
