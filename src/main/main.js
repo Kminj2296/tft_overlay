@@ -48,6 +48,20 @@ function createOverlayWindow() {
 
   overlayWindow.loadFile(path.join(__dirname, '..', 'renderer', 'overlay.html'));
 
+  // 렌더러 console.log/error와 preload 오류를 이 터미널로 그대로 전달 (진단용)
+  overlayWindow.webContents.on('console-message', (_e, _level, message) => {
+    console.log('[renderer]', message);
+  });
+  overlayWindow.webContents.on('preload-error', (_e, preloadPath, error) => {
+    console.error('[preload error]', preloadPath, error);
+  });
+  overlayWindow.webContents.on('did-finish-load', () => {
+    console.log('[main] 렌더러 로드 완료');
+  });
+  overlayWindow.webContents.on('did-fail-load', (_e, code, desc) => {
+    console.error('[main] 렌더러 로드 실패', code, desc);
+  });
+
   overlayWindow.on('closed', () => {
     overlayWindow = null;
   });
@@ -77,11 +91,15 @@ function registerShortcuts() {
 async function refreshData(force = false) {
   const dataDir = path.join(__dirname, '..', 'data');
   const cacheDir = path.join(app.getPath('userData'), 'cache');
+  const t0 = Date.now();
+  console.log('[data] 갱신 시작...');
   try {
     const data = await loadAll({ dataDir, cacheDir, force });
+    console.log(`[data] 완료 (${Date.now() - t0}ms):`, JSON.stringify(data.meta.status));
     if (overlayWindow) overlayWindow.webContents.send('data-updated', data);
     return data;
   } catch (e) {
+    console.log(`[data] 실패 (${Date.now() - t0}ms):`, e);
     if (overlayWindow) overlayWindow.webContents.send('data-error', String(e.message || e));
     return null;
   }

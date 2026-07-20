@@ -1,5 +1,11 @@
 'use strict';
 
+// 렌더러 초기화 중 발생하는 예외를 메인 프로세스 터미널로도 보이게 한다
+// (진단용 — 조용히 멈추는 것보다 에러가 보이는 편이 디버깅에 낫다)
+window.addEventListener('error', (e) => {
+  console.error('[overlay.js 에러]', e.message, `${e.filename}:${e.lineno}`);
+});
+
 // 번들 데이터로 시작 → 라이브(Community Dragon/MetaTFT) 도착 시 교체
 let data = window.overlay.data || {};
 
