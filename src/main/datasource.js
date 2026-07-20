@@ -265,6 +265,14 @@ function translateItem(apiName, itemByApi) {
   return itemByApi[apiName] || { name: stripTftPrefix(apiName), icon: null };
 }
 
+// comps_data의 levelling은 "lvl 6" 같은 짧은 문자열 하나만 준다(라운드별
+// 상세 가이드는 아님). 표시용으로 한글화만 한다.
+function formatLevelling(s) {
+  if (typeof s !== 'string' || !s) return '';
+  const m = s.match(/^lvl\s*(\d+)$/i);
+  return m ? `목표 ${m[1]}레벨` : s;
+}
+
 function buildStatsByCluster(statsJson) {
   const arr = statsJson && Array.isArray(statsJson.results) ? statsJson.results : null;
   if (!arr) return null;
@@ -343,7 +351,7 @@ function normalizeCluster(id, c, stat, maps) {
     traits,
     winRate,
     sampleCount,
-    levelPlan: '',
+    levelPlan: formatLevelling(c.levelling),
     positioning: '',
     _source: 'MetaTFT',
   };
