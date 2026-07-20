@@ -22,9 +22,15 @@ const CDRAGON_URLS = [
   'https://raw.communitydragon.org/latest/cdragon/tft/en_us.json',
 ];
 
-// MetaTFT 비공식 엔드포인트. 응답 형식이 바뀌면 여기와 normalizeComps를 수정.
-const METATFT_COMPS_URL =
-  'https://api.metatft.com/tft-comps-api/comps?queue=1100&patch=current&days=7&rank=DIAMOND,MASTER,GRANDMASTER,CHALLENGER';
+// MetaTFT 비공식 엔드포인트 (브라우저 DevTools Network 탭에서 실측한 실제 요청).
+// 응답 형식이 바뀌면 여기와 normalizeMetaComps를 수정.
+const METATFT_BASE = 'https://api-hc.metatft.com/tft-comps-api';
+const METATFT_STATS_URL =
+  `${METATFT_BASE}/comps_stats?queue=1100&patch=current&days=3` +
+  '&rank=CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM&permit_filter_adjustment=true';
+const METATFT_DATA_URL = `${METATFT_BASE}/comps_data?queue=1100`;
+const METATFT_HEADERS = { Referer: 'https://www.metatft.com/', Origin: 'https://www.metatft.com' };
+const METATFT_MIN_SAMPLE = 300; // 표본이 너무 적은 클러스터(노이즈) 제외
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6시간
 
@@ -154,6 +160,24 @@ function stripTags(s) {
     .trim();
 }
 
+// MetaTFT는 유닛/특성/아이템을 "TFT17_Jax" 같은 내부 apiName으로만 준다.
+// 화면에 표시할 한글 이름은 Community Dragon에서 apiName -> name 맵으로 만든다.
+function buildApiNameMaps(cdragon, set) {
+  const champByApi = {};
+  if (set && Array.isArray(set.champions)) {
+    for (const c of set.champions) if (c.apiName && c.name) champByApi[c.apiName] = c.name;
+  }
+  const traitByApi = {};
+  if (set && Array.isArray(set.traits)) {
+    for (const t of set.traits) if (t.apiName && t.name) traitByApi[t.apiName] = t.name;
+  }
+  const itemByApi = {};
+  if (Array.isArray(cdragon.items)) {
+    for (const it of cdragon.items) if (it.apiName && it.name) itemByApi[it.apiName] = it.name;
+  }
+  return { champByApi, traitByApi, itemByApi };
+}
+
 function parseCdragon(cdragon) {
   const set = pickLatestSet(cdragon);
   const items = parseItems(cdragon);
@@ -163,91 +187,146 @@ function parseCdragon(cdragon) {
     items,
     traits: set ? parseTraits(set) : [],
     champions: set ? parseChampions(set) : [],
+    ...buildApiNameMaps(cdragon, set),
   };
 }
 
 // --- MetaTFT comps normalization ------------------------------------------
-
-// 응답에서 comp 배열을 찾아 공통 스키마로 정규화. 형식이 다르면 null 반환.
-function normalizeComps(json, champByName = {}) {
-  const arr = findCompArray(json);
-  if (!arr) return null;
-
-  const comps = arr
-    .map((c) => normalizeOneComp(c, champByName))
-    .filter(Boolean)
-    .slice(0, 20);
-  return comps.length ? comps : null;
-}
-
-function findCompArray(json) {
-  if (Array.isArray(json)) return json;
-  if (!json || typeof json !== 'object') return null;
-  for (const key of ['comps', 'results', 'data', 'compositions']) {
-    if (Array.isArray(json[key])) return json[key];
-  }
-  // one level deeper
-  for (const v of Object.values(json)) {
-    if (Array.isArray(v) && v.length && typeof v[0] === 'object') return v;
-  }
-  return null;
-}
+//
+// comps_stats: 클러스터(조합군)별 순위 분포 { cluster, places:[1등..8등 횟수, 총합], count }
+// comps_data : 클러스터별 구성 { cluster_details: { "<id>": { units_string, traits_string,
+//              name:[{name,type,score}], overall:{avg,count}, builds:[...] } } }
+// 두 응답을 cluster id로 조인하고, 유닛/특성/아이템의 내부 apiName은 Community
+// Dragon에서 만든 맵으로 한글 이름으로 변환한다.
 
 function num(...vals) {
   for (const v of vals) if (typeof v === 'number' && !Number.isNaN(v)) return v;
   return null;
 }
 
-function normalizeOneComp(c, champByName) {
+function fmtPct(v) {
+  const n = v > 1 ? v : v * 100;
+  return `${n.toFixed(1)}%`;
+}
+
+function stripTftPrefix(apiName) {
+  return String(apiName || '')
+    .replace(/^TFT\d*[A-Za-z]*_/, '')
+    .replace(/_/g, ' ')
+    .trim();
+}
+
+function translateUnit(apiName, champByApi) {
+  return champByApi[apiName] || stripTftPrefix(apiName);
+}
+
+function translateTrait(apiName, traitByApi) {
+  const base = String(apiName || '').replace(/_[0-9]+$/, '');
+  return traitByApi[base] || stripTftPrefix(base);
+}
+
+function translateItem(apiName, itemByApi) {
+  return itemByApi[apiName] || stripTftPrefix(apiName);
+}
+
+function buildStatsByCluster(statsJson) {
+  const arr = statsJson && Array.isArray(statsJson.results) ? statsJson.results : null;
+  if (!arr) return null;
+  const byCluster = {};
+  for (const entry of arr) {
+    if (!entry || !entry.cluster) continue;
+    const places = Array.isArray(entry.places) ? entry.places : [];
+    if (places.length < 9) continue;
+    const count = entry.count || places[8];
+    if (!count) continue;
+    byCluster[entry.cluster] = {
+      top1: places[0] / count,
+      top4: (places[0] + places[1] + places[2] + places[3]) / count,
+      count,
+    };
+  }
+  return byCluster;
+}
+
+function normalizeCluster(id, c, stat, maps) {
   if (!c || typeof c !== 'object') return null;
+  const avgPlacement = num(c.overall && c.overall.avg);
+  const sampleCount = (c.overall && c.overall.count) || (stat && stat.count) || 0;
+  if (avgPlacement == null || !sampleCount) return null;
 
-  const name =
-    c.name || c.comp_name || c.title || c.cluster_name || c.line_of_play || '조합';
-  const avgPlace = num(c.avg_placement, c.avgPlacement, c.placement, c.avg_place);
-  const winRate = num(c.win_rate, c.winRate, c.top1, c.top1_rate);
-  const pickRate = num(c.pick_rate, c.pickRate, c.play_rate, c.playRate);
-
-  const rawUnits = c.units || c.champions || c.core_units || [];
-  const units = (Array.isArray(rawUnits) ? rawUnits : [])
-    .map((u) => (typeof u === 'string' ? u : u.name || u.character_id || u.unit || u.apiName))
+  const units = String(c.units_string || '')
+    .split(',')
+    .map((s) => s.trim())
     .filter(Boolean)
-    .map((n) => champByName[n] || n)
-    .slice(0, 12);
+    .map((api) => translateUnit(api, maps.champByApi));
 
-  const rawTraits = c.traits || c.synergies || [];
-  const traits = (Array.isArray(rawTraits) ? rawTraits : [])
-    .map((t) => (typeof t === 'string' ? t : t.name || t.trait))
+  const traits = String(c.traits_string || '')
+    .split(',')
+    .map((s) => s.trim())
     .filter(Boolean)
-    .slice(0, 6);
+    .map((api) => translateTrait(api, maps.traitByApi))
+    .filter((v, i, arr) => arr.indexOf(v) === i);
 
-  const rawItems = c.top_items || c.carry_items || c.items || [];
-  const carryItems = (Array.isArray(rawItems) ? rawItems : [])
-    .map((i) => (typeof i === 'string' ? i : i.name || i.item))
-    .filter(Boolean)
-    .slice(0, 6);
+  const nameEntries = Array.isArray(c.name)
+    ? c.name.slice().sort((a, b) => (b.score || 0) - (a.score || 0))
+    : [];
+  const topTrait = nameEntries.find((n) => n.type === 'trait');
+  const topUnit = nameEntries.find((n) => n.type === 'unit');
+  const traitLabel = topTrait ? translateTrait(topTrait.name, maps.traitByApi) : '';
+  const unitLabel = topUnit ? translateUnit(topUnit.name, maps.champByApi) : units[0] || '조합';
+  const name = [traitLabel, unitLabel].filter(Boolean).join(' ') + ' 조합';
 
-  const tier = c.tier || placementToTier(avgPlace);
+  const builds = Array.isArray(c.builds)
+    ? c.builds.slice().sort((a, b) => (b.count || 0) - (a.count || 0))
+    : [];
+  const itemBuilds = builds.slice(0, 4).map((b) => ({
+    unit: translateUnit(b.unit, maps.champByApi),
+    items: (Array.isArray(b.buildName) ? b.buildName : []).map((i) =>
+      translateItem(i, maps.itemByApi)
+    ),
+  }));
+
+  const winRate = stat ? fmtPct(stat.top1) : '';
+  const top4Rate = stat ? fmtPct(stat.top4) : '';
 
   return {
-    name: String(name),
-    tier,
+    id,
+    name,
+    tier: placementToTier(avgPlacement),
+    avgPlacement,
     playstyle:
-      (avgPlace ? `평균 등수 ${avgPlace.toFixed ? avgPlace.toFixed(2) : avgPlace}` : '') +
-      (pickRate ? ` · 픽률 ${fmtPct(pickRate)}` : ''),
-    carry: units[0] || '',
-    carryItems,
+      `평균 등수 ${avgPlacement.toFixed(2)}` +
+      (top4Rate ? ` · Top4 ${top4Rate}` : '') +
+      ` · 표본 ${sampleCount.toLocaleString('ko-KR')}게임`,
+    carry: itemBuilds[0] ? itemBuilds[0].unit : units[0] || '',
+    carryItems: itemBuilds[0] ? itemBuilds[0].items : [],
+    itemBuilds,
     units,
     traits,
-    winRate: winRate != null ? fmtPct(winRate) : '',
+    winRate,
+    sampleCount,
     levelPlan: '',
     positioning: '',
     _source: 'MetaTFT',
   };
 }
 
-function fmtPct(v) {
-  const n = v > 1 ? v : v * 100;
-  return `${n.toFixed(1)}%`;
+// statsJson: comps_stats 응답, dataJson: comps_data 응답, maps: buildApiNameMaps() 결과
+function normalizeMetaComps(statsJson, dataJson, maps = {}) {
+  const m = { champByApi: {}, traitByApi: {}, itemByApi: {}, ...maps };
+  const statsByCluster = buildStatsByCluster(statsJson) || {};
+  const clusterDetails =
+    dataJson && dataJson.results && dataJson.results.data && dataJson.results.data.cluster_details;
+  if (!clusterDetails || typeof clusterDetails !== 'object') return null;
+
+  const comps = Object.entries(clusterDetails)
+    .map(([id, c]) => normalizeCluster(id, c, statsByCluster[id], m))
+    .filter(Boolean)
+    .filter((c) => c.sampleCount >= METATFT_MIN_SAMPLE)
+    .sort((a, b) => a.avgPlacement - b.avgPlacement)
+    .slice(0, 20);
+
+  return comps.length ? comps : null;
 }
 
 function placementToTier(avg) {
@@ -316,27 +395,18 @@ async function loadCdragon({ cacheDir, force, gCache, status }) {
   }
 }
 
-async function loadComps({ cacheDir, force, cCache, status }) {
-  if (!force && cCache && nowMs() - cCache.ts < CACHE_TTL_MS) {
-    status.metatft = 'cache';
-    return cCache.value;
-  }
+// comps_stats/comps_data 두 응답을 병렬로 받아온다 (정규화는 CDragon 맵이
+// 준비된 뒤 loadAll에서 수행 — 네트워크 fetch 자체는 CDragon과 무관하므로
+// 여기서는 순수 fetch만 담당해 병렬성을 유지한다).
+async function fetchMetaTftRaw(status) {
   try {
-    const json = await httpGetJson(METATFT_COMPS_URL, {
-      headers: { Referer: 'https://www.metatft.com/', Origin: 'https://www.metatft.com' },
-      timeout: 25000,
-    });
-    const normalized = normalizeComps(json);
-    if (!normalized) throw new Error('metatft: 응답 형식을 해석하지 못함');
-    writeCache(cacheDir, 'comps', normalized);
-    status.metatft = 'live';
-    return normalized;
+    const [statsJson, dataJson] = await Promise.all([
+      httpGetJson(METATFT_STATS_URL, { headers: METATFT_HEADERS, timeout: 25000 }),
+      httpGetJson(METATFT_DATA_URL, { headers: METATFT_HEADERS, timeout: 25000 }),
+    ]);
+    return { statsJson, dataJson };
   } catch (err) {
     status.metatftError = String(err.message || err);
-    if (cCache) {
-      status.metatft = 'cache';
-      return cCache.value;
-    }
     return null;
   }
 }
@@ -354,13 +424,41 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
 
   const gCache = readCache(cacheDir, 'cdragon');
   const cCache = readCache(cacheDir, 'comps');
+  const useCachedComps = !force && cCache && nowMs() - cCache.ts < CACHE_TTL_MS;
 
-  // Community Dragon과 MetaTFT는 서로 의존성이 없으니 병렬로 요청한다.
-  // 느린 네트워크에서 순차 요청 시 최대 대기 시간이 두 배가 되는 것을 방지.
-  const [game, comps] = await Promise.all([
+  // CDragon 파싱(맵 생성)과 MetaTFT 원본 fetch는 서로 의존성이 없으니 병렬 진행.
+  // MetaTFT 응답의 유닛/특성/아이템 코드를 한글로 바꾸는 "정규화"만 두 결과가
+  // 모두 준비된 뒤 CPU 단계로 수행한다 (네트워크 대기는 아님).
+  const [game, metaRaw] = await Promise.all([
     loadCdragon({ cacheDir, force, gCache, status }),
-    loadComps({ cacheDir, force, cCache, status }),
+    useCachedComps ? Promise.resolve(null) : fetchMetaTftRaw(status),
   ]);
+
+  let comps = null;
+  if (useCachedComps) {
+    comps = cCache.value;
+    status.metatft = 'cache';
+  } else if (metaRaw) {
+    try {
+      const maps = game
+        ? { champByApi: game.champByApi, traitByApi: game.traitByApi, itemByApi: game.itemByApi }
+        : {};
+      const normalized = normalizeMetaComps(metaRaw.statsJson, metaRaw.dataJson, maps);
+      if (!normalized) throw new Error('metatft: 응답 구조가 예상과 다름(정규화 실패)');
+      writeCache(cacheDir, 'comps', normalized);
+      status.metatft = 'live';
+      comps = normalized;
+    } catch (err) {
+      status.metatftError = String(err.message || err);
+      if (cCache) {
+        comps = cCache.value;
+        status.metatft = 'cache';
+      }
+    }
+  } else if (cCache) {
+    comps = cCache.value;
+    status.metatft = 'cache';
+  }
 
   // 3) 조립 + fallback (bundled)
   const bundledItems = readBundled(dataDir, 'items');
@@ -394,4 +492,4 @@ function fetchFirstOk(urls, i = 0) {
   });
 }
 
-module.exports = { loadAll, parseCdragon, normalizeComps };
+module.exports = { loadAll, parseCdragon, normalizeMetaComps };

@@ -85,11 +85,16 @@ npm run dist   # electron-builder --mac
 ### ⚠️ MetaTFT 관련 주의
 
 - MetaTFT는 **공식 공개 API가 아닙니다.** Cloudflare로 보호되며 데이터센터/봇 요청은
-  차단(403)됩니다. **일반 가정용 네트워크의 맥에서는 통할 수 있으나 보장하지 못하며**,
+  차단(403)됩니다. **일반 가정용 네트워크의 맥에서는 통하지만 보장하지 못하며**,
   구조가 바뀌면 언제든 깨질 수 있고 서비스 이용약관에 어긋날 소지가 있습니다.
-- 차단되면 하단 상태줄에 `MetaTFT✕(번들)`로 표시되고 예시 조합이 대신 나옵니다.
-  엔드포인트/응답 매핑은 `src/main/datasource.js`의 `METATFT_COMPS_URL`,
-  `normalizeComps()`에서 수정할 수 있습니다.
+- 실제로 사용하는 엔드포인트는 `comps_stats`(클러스터별 순위 분포)와
+  `comps_data`(클러스터별 유닛/특성/추천 아이템 구성) 두 개이며, cluster id로
+  조인해서 조합을 만듭니다. 유닛/특성/아이템은 `TFT17_Jax` 같은 내부 코드로만
+  오기 때문에 Community Dragon에서 만든 apiName→한글 이름 맵으로 번역합니다
+  (CDragon이 실패하면 코드에서 접두사만 뗀 영문 표기로 대체 표시됩니다).
+- 차단/구조 변경 시 하단 상태줄에 `MetaTFT✕(번들)`로 표시되고 예시 조합이 대신
+  나옵니다. 엔드포인트/파싱은 `src/main/datasource.js`의 `METATFT_STATS_URL`,
+  `METATFT_DATA_URL`, `normalizeMetaComps()`에서 수정할 수 있습니다.
 - 100% 합법·안정만 원하면 `src/main/datasource.js`에서 MetaTFT 호출부를 지우고
   `src/data/comps.json`을 직접 편집해 쓰세요.
 

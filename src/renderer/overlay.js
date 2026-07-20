@@ -139,10 +139,28 @@ function renderComps() {
   comps.forEach((c) => {
     const card = document.createElement('div');
     card.className = 'comp-card';
-    const items = (c.carryItems || []).map((i) => `<span class="chip">${i}</span>`).join('');
     const units = (c.units || []).map((u) => `<span class="chip">${u}</span>`).join('');
     const traits = (c.traits || []).map((t) => `<span class="chip">${t}</span>`).join('');
     const win = c.winRate ? `<span class="k"> · 1등률 ${c.winRate}</span>` : '';
+
+    // MetaTFT 실데이터는 유닛별 추천 빌드(itemBuilds)를 준다. 없으면(번들 예시
+    // 데이터) 단일 캐리 아이템 목록(carryItems)으로 대체 표시한다.
+    let itemsHtml = '';
+    if (Array.isArray(c.itemBuilds) && c.itemBuilds.length) {
+      itemsHtml = c.itemBuilds
+        .map(
+          (b) =>
+            `<div class="line"><span class="k">${b.unit}:</span> ${b.items
+              .map((i) => `<span class="chip">${i}</span>`)
+              .join('')}</div>`
+        )
+        .join('');
+    } else if (Array.isArray(c.carryItems) && c.carryItems.length) {
+      itemsHtml = `<div class="chips">${c.carryItems
+        .map((i) => `<span class="chip">${i}</span>`)
+        .join('')}</div>`;
+    }
+
     card.innerHTML = `
       <div class="comp-head">
         <span class="tier-badge tier-${c.tier || 'A'}">${c.tier || 'A'}</span>
@@ -151,7 +169,7 @@ function renderComps() {
       ${c.playstyle ? `<div class="line"><span class="k">운영:</span> ${c.playstyle}${win}</div>` : ''}
       ${traits ? `<div class="chips">${traits}</div>` : ''}
       ${units ? `<div class="line"><span class="k">구성:</span></div><div class="chips">${units}</div>` : ''}
-      ${items ? `<div class="line"><span class="k">추천 아이템:</span></div><div class="chips">${items}</div>` : ''}
+      ${itemsHtml ? `<div class="line"><span class="k">추천 아이템:</span></div>${itemsHtml}` : ''}
       ${c.levelPlan ? `<div class="line"><span class="k">레벨링:</span> ${c.levelPlan}</div>` : ''}
       ${c.positioning ? `<div class="line"><span class="k">배치:</span> ${c.positioning}</div>` : ''}`;
     list.appendChild(card);
