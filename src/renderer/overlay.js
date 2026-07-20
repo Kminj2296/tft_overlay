@@ -447,21 +447,20 @@ function renderHexBoard(positions) {
   const ROW_LABEL = { 3: '앞열 (탱커, 적 방향)', 0: '뒷열 (캐리)' };
   let rows = '';
   for (let r = 3; r >= 0; r--) {
-    // 각 줄은 flex로 중앙 정렬하고, 브릭(벽돌) 패턴은 줄마다 좌/우로 반 칸씩
-    // 대칭 오프셋을 줘서 만든다. 이렇게 하면 보드가 항상 중앙에 균형 있게
-    // 놓이고 썸네일이 칸 중앙에 정확히 들어간다.
+    // 실제 TFT 보드처럼 줄마다 반 칸씩 좌/우 대칭으로 어긋나게(육각 오프셋)
+    // 배치하고, 각 칸은 육각형 clip-path로 그린다.
     const shiftClass = r % 2 === 0 ? 'shift-left' : 'shift-right';
     let cells = '';
     for (let c = 0; c < 7; c++) {
-      const units = byCell[`${r}-${c}`] || [];
-      const content = units
-        .map((u) =>
-          u.icon
-            ? `<img class="board-icon" src="${u.icon}" alt="${u.name}" title="${u.name}" loading="lazy" onerror="this.remove()" />`
-            : `<span class="board-label" title="${u.name}">${u.name}</span>`
-        )
-        .join('');
-      cells += `<div class="board-cell">${content}</div>`;
+      const u = (byCell[`${r}-${c}`] || [])[0];
+      if (u) {
+        const icon = u.icon
+          ? `<img class="board-icon" src="${u.icon}" alt="${u.name}" title="${u.name}" loading="lazy" onerror="this.remove()" />`
+          : '';
+        cells += `<div class="board-cell"><div class="hex filled">${icon}</div><span class="hex-name" title="${u.name}">${u.name}</span></div>`;
+      } else {
+        cells += `<div class="board-cell"><div class="hex"></div></div>`;
+      }
     }
     rows += `
       <div class="board-row-wrap">
