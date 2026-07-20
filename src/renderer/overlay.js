@@ -434,8 +434,9 @@ document.getElementById('champ-modal').addEventListener('click', (e) => {
 
 // --- 배치도 + 레벨 타이밍 (조합 상세, on-demand) ----------------------------
 
-// positions: [{name, icon, row(0~3), col(0~6), count}]. row 0=뒷열(캐리),
-// row 3=앞열(적 방향/탱커). 실제 좌우 배치는 인게임에서 조정이 필요할 수 있다.
+// positions: [{name, icon, row(0~3), col(0~6), count}]. row 0=캐리 열(내 쪽),
+// row 3=탱커 열(적 방향). 실제 게임 화면처럼 탱커(앞열)를 위, 캐리를 아래로
+// 그리려고 row를 3→0 순서로 렌더한다.
 function renderHexBoard(positions) {
   const byCell = {};
   positions.forEach((p) => {
@@ -443,9 +444,9 @@ function renderHexBoard(positions) {
     (byCell[key] = byCell[key] || []).push(p);
   });
 
-  const ROW_LABEL = { 0: '뒷열 (캐리)', 3: '앞열 (탱커, 적 방향)' };
+  const ROW_LABEL = { 3: '앞열 (탱커, 적 방향)', 0: '뒷열 (캐리)' };
   let rows = '';
-  for (let r = 0; r < 4; r++) {
+  for (let r = 3; r >= 0; r--) {
     // 홀수 행은 반 칸 밀어서 브릭(벽돌) 패턴으로 만든다. relative 오프셋 대신
     // 15칸짜리 그리드에서 각 칸의 grid-column을 직접 계산해 배치하면 칸끼리
     // 겹치거나 썸네일이 잘리는 문제 없이 항상 정확한 크기로 맞는다.
@@ -472,7 +473,7 @@ function renderHexBoard(positions) {
   return `
     <h3>배치</h3>
     <div class="board-grid">${rows}</div>
-    <p class="hint">칸은 위(뒷열·캐리)~아래(앞열·탱커) 방향 기준이고, 좌우 배치는 실제 게임과 다를 수 있어요.</p>`;
+    <p class="hint">위=앞열(탱커, 적 방향), 아래=뒷열(캐리) 기준이고, 좌우 배치는 실제 게임과 다를 수 있어요.</p>`;
 }
 
 function renderLevelTiming(levels) {

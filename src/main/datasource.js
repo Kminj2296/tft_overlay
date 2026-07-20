@@ -378,10 +378,6 @@ function normalizeCluster(id, c, stat, maps) {
     sampleCount,
     levelPlan: formatLevelling(c.levelling),
     positioning: '',
-    // comp_details(배치도) 조회 시 핵심 유닛만 정확히 걸러내는 데 쓴다.
-    // main.js가 렌더러로 보내기 전에 캐시해두고 IPC로만 사용(렌더러에도
-    // 그대로 실려가지만 해가 되진 않는다 — 그냥 apiName 문자열 목록).
-    _unitApiNames: unitApiNames,
     _source: 'MetaTFT',
   };
 }
@@ -576,50 +572,43 @@ function cellToRowCol(cellStr) {
   return { row: Math.floor(n / 7), col: n % 7 };
 }
 
-function normalizeCompDetail(json, maps = {}, coreUnitApiNames = null) {
+function normalizeCompDetail(json, maps = {}) {
   const champByApi = maps.champByApi || {};
   const r = json && json.results;
   if (!r) return null;
 
+  // 최종 보드 크기 = 이 조합이 도달하는 최고 레벨(레벨 = 보드 유닛 수).
+  // 이걸로 "가장 많이 쓰인 상위 N 유닛"만 뽑아 최종 보드를 재구성한다.
+  let boardSize = 8;
+  if (Array.isArray(r.levels) && r.levels.length) {
+    const maxLevel = r.levels.reduce((m, l) => Math.max(m, (l && l.level) || 0), 0);
+    if (maxLevel >= 4 && maxLevel <= 10) boardSize = maxLevel;
+  }
+
   let positions = null;
   if (r.positioning && r.positioning.units && typeof r.positioning.units === 'object') {
-    const allUnits = Object.values(r.positioning.units).filter(
-      (u) => u && u.unit && champByApi[u.unit] && Array.isArray(u.positions) && u.positions.length
-    );
-
-    // 이 API는 "이 조합 판에서 한 번이라도 쓰인 모든 유닛"을 다 준다 — 가끔
-    // 곁들여진 비주력 픽까지 포함돼 배치판에 너무 많은 챔피언이 몰린다.
-    // comps_data에서 이미 아는 "이 조합의 진짜 핵심 유닛 목록"이 있으면
-    // 그걸로 정확히 걸러내고, 없을 때만 표본 비율 추정(40%)으로 대체한다
-    // (추정 방식은 조합마다 편차가 커서 부정확할 수 있다).
-    let coreUnits;
-    if (coreUnitApiNames && coreUnitApiNames.length) {
-      const coreSet = new Set(coreUnitApiNames);
-      coreUnits = allUnits.filter((u) => coreSet.has(u.unit));
-    } else {
-      const withTotal = allUnits.map((u) => ({
-        u,
-        total: u.positions.reduce((s, p) => s + (p.count || 0), 0),
-      }));
-      const maxTotal = withTotal.reduce((m, x) => Math.max(m, x.total), 0);
-      coreUnits = withTotal.filter((x) => x.total >= maxTotal * 0.4).map((x) => x.u);
-    }
-
-    // 유닛마다 선호 칸이 겹칠 수 있다(여러 챔피언이 같은 칸을 1순위로 선호).
-    // 그대로 쓰면 한 칸에 아이콘 여러 개가 눌려 들어가 보이므로, 표본이
-    // 가장 확실한(1순위 칸 표본 수가 큰) 유닛부터 먼저 배정하고, 자기 칸이
-    // 이미 찼으면 다음 순위 후보로 넘어가는 방식으로 충돌을 해소한다.
-    const candidates = coreUnits
+    // positioning.units엔 이 조합 판에서 곁들여진 픽까지 다 들어있다. 유닛별
+    // 총 표본(모든 칸 count 합)으로 인기순 정렬 후 상위 boardSize명만 남기면
+    // 실제 최종 보드(캐리 뒤·탱커 앞)가 자연스럽게 재구성된다. "대표 유닛만"
+    // 필터링하던 이전 방식은 후반에 추가되는 유닛을 빠뜨려 잘못됐다.
+    const ranked = Object.values(r.positioning.units)
+      .filter(
+        (u) =>
+          u && u.unit && champByApi[u.unit] && Array.isArray(u.positions) && u.positions.length
+      )
       .map((u) => ({
         unit: u.unit,
+        total: u.positions.reduce((s, p) => s + (p.count || 0), 0),
         ranked: u.positions.slice().sort((a, b) => (b.count || 0) - (a.count || 0)),
       }))
-      .sort((a, b) => (b.ranked[0].count || 0) - (a.ranked[0].count || 0))
-      .slice(0, 10); // 보드 슬롯은 최대 10개
+      .sort((a, b) => b.total - a.total)
+      .slice(0, boardSize);
 
+    // 최선호 칸이 겹칠 수 있어(여러 유닛이 같은 칸 선호), 표본이 가장 확실한
+    // 유닛부터 자기 최선호 칸을 배정하고 겹치면 다음 칸으로 넘어가 해소한다.
     const claimed = new Set();
     positions = [];
-    for (const entry of candidates) {
+    for (const entry of ranked) {
       const pick = entry.ranked.find((p) => !claimed.has(p.cell)) || entry.ranked[0];
       const rc = cellToRowCol(pick.cell);
       if (!rc) continue;
@@ -826,13 +815,6 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
   // 3) 조립 + fallback (bundled)
   const bundledComps = readBundled(dataDir, 'comps');
 
-  // compId -> 핵심 유닛 apiName 목록. comp_details(배치도) 조회 시 그 조합
-  // 판에서 곁들여진 비주력 픽까지 섞여 오는 걸 정확히 걸러내는 데 쓴다.
-  const compUnitApiNames = {};
-  if (Array.isArray(comps)) {
-    for (const c of comps) if (c && c.id && Array.isArray(c._unitApiNames)) compUnitApiNames[c.id] = c._unitApiNames;
-  }
-
   const result = {
     rollOdds: readBundled(dataDir, 'rollOdds'),
     poolSizes: readBundled(dataDir, 'poolSizes'),
@@ -850,7 +832,6 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
       updatedAt: nowMs(),
     },
     _maps: maps,
-    _compUnitApiNames: compUnitApiNames,
   };
   return result;
 }

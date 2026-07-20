@@ -17,9 +17,6 @@ let lcu = null;
 // 최근 loadAll() 결과의 apiName -> {name,icon} 번역 맵. 조합 상세(배치도)를
 // on-demand로 부를 때 재사용한다(렌더러에는 보내지 않음).
 let lastMaps = {};
-// compId -> 핵심 유닛 apiName 목록. comp_details가 곁들여진 비주력 픽까지
-// 섞어서 주는 걸 정확히 걸러내는 데 쓴다.
-let lastCompUnitApiNames = {};
 
 function createOverlayWindow() {
   const { workArea } = screen.getPrimaryDisplay();
@@ -105,9 +102,8 @@ async function refreshData(force = false) {
   try {
     const data = await loadAll({ dataDir, cacheDir, force });
     console.log(`[data] 완료 (${Date.now() - t0}ms):`, JSON.stringify(data.meta.status));
-    const { _maps, _compUnitApiNames, ...publicData } = data;
+    const { _maps, ...publicData } = data;
     if (_maps) lastMaps = _maps;
-    if (_compUnitApiNames) lastCompUnitApiNames = _compUnitApiNames;
     if (overlayWindow) overlayWindow.webContents.send('data-updated', publicData);
     return publicData;
   } catch (e) {
@@ -170,8 +166,7 @@ ipcMain.on('quit-app', () => app.quit());
 ipcMain.handle('get-comp-detail', async (_e, compId) => {
   try {
     const json = await fetchCompDetail(compId);
-    const coreUnitApiNames = lastCompUnitApiNames[compId] || null;
-    const detail = normalizeCompDetail(json, lastMaps, coreUnitApiNames);
+    const detail = normalizeCompDetail(json, lastMaps);
     if (!detail) throw new Error('comp_details: 응답 구조가 예상과 다름');
     return { ok: true, detail };
   } catch (e) {
