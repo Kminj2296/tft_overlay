@@ -306,11 +306,11 @@ function normalizeCluster(id, c, stat, maps) {
   const sampleCount = (c.overall && c.overall.count) || (stat && stat.count) || 0;
   if (avgPlacement == null || !sampleCount) return null;
 
-  const units = String(c.units_string || '')
+  const unitApiNames = String(c.units_string || '')
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean)
-    .map((api) => translateUnit(api, maps.champByApi));
+    .filter(Boolean);
+  const units = unitApiNames.map((api) => translateUnit(api, maps.champByApi));
 
   const traits = String(c.traits_string || '')
     .split(',')
@@ -378,6 +378,10 @@ function normalizeCluster(id, c, stat, maps) {
     sampleCount,
     levelPlan: formatLevelling(c.levelling),
     positioning: '',
+    // comp_details(배치도) 조회 시 핵심 유닛만 정확히 걸러내는 데 쓴다.
+    // main.js가 렌더러로 보내기 전에 캐시해두고 IPC로만 사용(렌더러에도
+    // 그대로 실려가지만 해가 되진 않는다 — 그냥 apiName 문자열 목록).
+    _unitApiNames: unitApiNames,
     _source: 'MetaTFT',
   };
 }
@@ -572,7 +576,7 @@ function cellToRowCol(cellStr) {
   return { row: Math.floor(n / 7), col: n % 7 };
 }
 
-function normalizeCompDetail(json, maps = {}) {
+function normalizeCompDetail(json, maps = {}, coreUnitApiNames = null) {
   const champByApi = maps.champByApi || {};
   const r = json && json.results;
   if (!r) return null;
@@ -585,14 +589,21 @@ function normalizeCompDetail(json, maps = {}) {
 
     // 이 API는 "이 조합 판에서 한 번이라도 쓰인 모든 유닛"을 다 준다 — 가끔
     // 곁들여진 비주력 픽까지 포함돼 배치판에 너무 많은 챔피언이 몰린다.
-    // 유닛별 총 표본(포지션 count 합)이 가장 흔한 유닛(=핵심 유닛) 대비
-    // 40% 미만이면 부수적인 픽으로 보고 제외한다.
-    const withTotal = allUnits.map((u) => ({
-      u,
-      total: u.positions.reduce((s, p) => s + (p.count || 0), 0),
-    }));
-    const maxTotal = withTotal.reduce((m, x) => Math.max(m, x.total), 0);
-    const coreUnits = withTotal.filter((x) => x.total >= maxTotal * 0.4).map((x) => x.u);
+    // comps_data에서 이미 아는 "이 조합의 진짜 핵심 유닛 목록"이 있으면
+    // 그걸로 정확히 걸러내고, 없을 때만 표본 비율 추정(40%)으로 대체한다
+    // (추정 방식은 조합마다 편차가 커서 부정확할 수 있다).
+    let coreUnits;
+    if (coreUnitApiNames && coreUnitApiNames.length) {
+      const coreSet = new Set(coreUnitApiNames);
+      coreUnits = allUnits.filter((u) => coreSet.has(u.unit));
+    } else {
+      const withTotal = allUnits.map((u) => ({
+        u,
+        total: u.positions.reduce((s, p) => s + (p.count || 0), 0),
+      }));
+      const maxTotal = withTotal.reduce((m, x) => Math.max(m, x.total), 0);
+      coreUnits = withTotal.filter((x) => x.total >= maxTotal * 0.4).map((x) => x.u);
+    }
 
     // 유닛마다 선호 칸이 겹칠 수 있다(여러 챔피언이 같은 칸을 1순위로 선호).
     // 그대로 쓰면 한 칸에 아이콘 여러 개가 눌려 들어가 보이므로, 표본이
@@ -815,6 +826,13 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
   // 3) 조립 + fallback (bundled)
   const bundledComps = readBundled(dataDir, 'comps');
 
+  // compId -> 핵심 유닛 apiName 목록. comp_details(배치도) 조회 시 그 조합
+  // 판에서 곁들여진 비주력 픽까지 섞여 오는 걸 정확히 걸러내는 데 쓴다.
+  const compUnitApiNames = {};
+  if (Array.isArray(comps)) {
+    for (const c of comps) if (c && c.id && Array.isArray(c._unitApiNames)) compUnitApiNames[c.id] = c._unitApiNames;
+  }
+
   const result = {
     rollOdds: readBundled(dataDir, 'rollOdds'),
     poolSizes: readBundled(dataDir, 'poolSizes'),
@@ -832,6 +850,7 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
       updatedAt: nowMs(),
     },
     _maps: maps,
+    _compUnitApiNames: compUnitApiNames,
   };
   return result;
 }
