@@ -1,0 +1,28 @@
+{
+  "_note": "특성/시너지 참고. 세트마다 완전히 바뀌므로 현재 세트 데이터로 교체하세요. breakpoints는 활성화 단계와 간단 설명.",
+  "traits": [
+    {
+      "name": "예시-근접 계열(브루저)",
+      "breakpoints": [
+        { "count": 2, "effect": "팀 전체 최대 체력 +100" },
+        { "count": 4, "effect": "팀 전체 최대 체력 +250" },
+        { "count": 6, "effect": "팀 전체 최대 체력 +500" }
+      ]
+    },
+    {
+      "name": "예시-원거리 계열(사수)",
+      "breakpoints": [
+        { "count": 2, "effect": "공격 속도 +10%" },
+        { "count": 4, "effect": "공격 속도 +35%, 추가 사거리" }
+      ]
+    },
+    {
+      "name": "예시-마법 계열(비전술사)",
+      "breakpoints": [
+        { "count": 2, "effect": "주문력 +20" },
+        { "count": 4, "effect": "주문력 +45" },
+        { "count": 6, "effect": "주문력 +80" }
+      ]
+    }
+  ]
+}

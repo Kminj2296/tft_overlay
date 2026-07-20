@@ -1,0 +1,114 @@
+'use strict';
+
+const path = require('path');
+const {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  screen,
+} = require('electron');
+const { LcuConnector } = require('./lcu');
+
+let overlayWindow = null;
+let clickThrough = false;
+let lcu = null;
+
+function createOverlayWindow() {
+  const { workArea } = screen.getPrimaryDisplay();
+
+  overlayWindow = new BrowserWindow({
+    width: 380,
+    height: 620,
+    x: workArea.x + workArea.width - 400,
+    y: workArea.y + 40,
+    transparent: true,
+    frame: false,
+    resizable: true,
+    hasShadow: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    fullscreenable: false,
+    minWidth: 300,
+    minHeight: 360,
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  // Float above almost everything, including (borderless) fullscreen games.
+  overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+  overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+
+  overlayWindow.loadFile(path.join(__dirname, '..', 'renderer', 'overlay.html'));
+
+  overlayWindow.on('closed', () => {
+    overlayWindow = null;
+  });
+}
+
+function toggleClickThrough() {
+  if (!overlayWindow) return;
+  clickThrough = !clickThrough;
+  // forward:true lets us keep receiving hover so the UI can hint at the state.
+  overlayWindow.setIgnoreMouseEvents(clickThrough, { forward: true });
+  overlayWindow.webContents.send('click-through', clickThrough);
+}
+
+function toggleVisibility() {
+  if (!overlayWindow) return;
+  if (overlayWindow.isVisible()) overlayWindow.hide();
+  else overlayWindow.show();
+}
+
+function registerShortcuts() {
+  // Cmd+Shift+O : 클릭 통과(게임 조작) on/off
+  globalShortcut.register('CommandOrControl+Shift+O', toggleClickThrough);
+  // Cmd+Shift+H : 오버레이 숨기기/보이기
+  globalShortcut.register('CommandOrControl+Shift+H', toggleVisibility);
+}
+
+function startLcu() {
+  lcu = new LcuConnector({ pollInterval: 2000 });
+  lcu.on('connection', (connected) => {
+    if (overlayWindow) overlayWindow.webContents.send('lcu-connection', connected);
+  });
+  lcu.on('phase', (phase) => {
+    if (overlayWindow) overlayWindow.webContents.send('lcu-phase', phase);
+  });
+  lcu.start();
+}
+
+app.whenReady().then(() => {
+  createOverlayWindow();
+  registerShortcuts();
+  startLcu();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createOverlayWindow();
+  });
+});
+
+// Keep running with no visible windows (overlay-style app).
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (lcu) lcu.stop();
+});
+
+// --- IPC from renderer ---------------------------------------------------
+
+ipcMain.on('set-ignore-mouse', (_e, ignore) => {
+  if (overlayWindow) overlayWindow.setIgnoreMouseEvents(!!ignore, { forward: true });
+});
+
+ipcMain.on('set-opacity', (_e, value) => {
+  if (overlayWindow) overlayWindow.setOpacity(Math.max(0.2, Math.min(1, value)));
+});
+
+ipcMain.on('quit-app', () => app.quit());

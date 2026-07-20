@@ -1,0 +1,10 @@
+{
+  "_note": "코스트별 풀 구성. copiesPerUnit=챔피언 1종당 풀에 들어있는 카드 수, uniqueUnits=해당 코스트 챔피언 종류 수. 세트마다 다르므로 수정하세요.",
+  "tiers": {
+    "1": { "copiesPerUnit": 30, "uniqueUnits": 13 },
+    "2": { "copiesPerUnit": 25, "uniqueUnits": 13 },
+    "3": { "copiesPerUnit": 18, "uniqueUnits": 13 },
+    "4": { "copiesPerUnit": 10, "uniqueUnits": 12 },
+    "5": { "copiesPerUnit": 9, "uniqueUnits": 8 }
+  }
+}

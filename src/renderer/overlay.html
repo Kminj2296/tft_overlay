@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TFT Overlay</title>
+    <link rel="stylesheet" href="overlay.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="titlebar">
+        <div class="drag-region">
+          <span class="logo">TFT</span>
+          <span id="status" class="status disconnected">
+            <span class="dot"></span><span id="status-text">클라이언트 대기중</span>
+          </span>
+          <span id="phase" class="phase"></span>
+        </div>
+        <div class="titlebar-controls no-drag">
+          <input
+            id="opacity"
+            type="range"
+            min="0.3"
+            max="1"
+            step="0.05"
+            value="1"
+            title="투명도"
+          />
+          <button id="quit" title="종료">✕</button>
+        </div>
+      </header>
+
+      <nav id="tabs" class="no-drag">
+        <button class="tab active" data-tab="rolls">롤 확률</button>
+        <button class="tab" data-tab="comps">조합</button>
+        <button class="tab" data-tab="traits">특성</button>
+        <button class="tab" data-tab="items">아이템</button>
+      </nav>
+
+      <main id="content" class="no-drag">
+        <!-- 롤 확률 -->
+        <section class="panel active" data-panel="rolls">
+          <div class="row">
+            <label for="level">레벨</label>
+            <select id="level">
+              <option>1</option><option>2</option><option>3</option>
+              <option>4</option><option selected>5</option><option>6</option>
+              <option>7</option><option>8</option><option>9</option>
+              <option>10</option>
+            </select>
+          </div>
+          <div id="odds-bars"></div>
+
+          <hr />
+          <h3>기물 뽑기 확률 계산</h3>
+          <div class="row">
+            <label for="calc-cost">코스트</label>
+            <select id="calc-cost">
+              <option value="1">1코스트</option>
+              <option value="2">2코스트</option>
+              <option value="3" selected>3코스트</option>
+              <option value="4">4코스트</option>
+              <option value="5">5코스트</option>
+            </select>
+          </div>
+          <div class="row">
+            <label for="calc-owned">이미 소진된 카드 수</label>
+            <input id="calc-owned" type="number" min="0" value="0" />
+          </div>
+          <div class="row">
+            <label for="calc-others">같은 코스트 다른 챔프 소진 수</label>
+            <input id="calc-others" type="number" min="0" value="0" />
+          </div>
+          <div id="calc-result" class="calc-result"></div>
+          <p class="hint">
+            상점 1칸당 원하는 챔피언이 나올 확률과, 1회 새로고침(5칸) 기대 확률입니다.
+          </p>
+        </section>
+
+        <!-- 조합 -->
+        <section class="panel" data-panel="comps">
+          <div id="comps-list"></div>
+        </section>
+
+        <!-- 특성 -->
+        <section class="panel" data-panel="traits">
+          <div id="traits-list"></div>
+        </section>
+
+        <!-- 아이템 -->
+        <section class="panel" data-panel="items">
+          <div class="row">
+            <label for="item-filter">조합 재료</label>
+            <select id="item-filter">
+              <option value="">전체</option>
+            </select>
+          </div>
+          <div id="items-list"></div>
+        </section>
+      </main>
+
+      <footer id="hints" class="no-drag">
+        <span>⌘⇧O 클릭통과</span>
+        <span>⌘⇧H 숨기기</span>
+        <span id="ct-state"></span>
+      </footer>
+    </div>
+    <script src="overlay.js"></script>
+  </body>
+</html>

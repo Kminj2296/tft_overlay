@@ -1,0 +1,26 @@
+{
+  "name": "tft-overlay",
+  "version": "0.1.0",
+  "description": "macOS TFT(롤토체스) 오버레이 - 롤 확률/특성/조합/아이템 참고 + LCU 실시간 게임 단계 연동",
+  "main": "src/main/main.js",
+  "author": "",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "dist": "electron-builder --mac"
+  },
+  "build": {
+    "appId": "com.tftoverlay.app",
+    "productName": "TFT Overlay",
+    "mac": {
+      "category": "public.app-category.games",
+      "target": ["dmg", "zip"]
+    },
+    "files": ["src/**/*", "package.json"]
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  }
+}
