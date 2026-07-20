@@ -514,6 +514,42 @@ button.chip-unit:hover {
   justify-content: space-between;
 }
 
+/* 배치도 (4행 x 7열 보드 근사) */
+.board-grid {
+  margin-top: 4px;
+}
+.board-row-label {
+  font-size: 10px;
+  color: var(--muted);
+  margin: 6px 0 2px;
+}
+.board-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.board-cell {
+  aspect-ratio: 1;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.board-icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.board-label {
+  font-size: 8px;
+  text-align: center;
+  padding: 1px;
+  color: var(--accent-2);
+}
+
 /* Footer */
 #hints {
   display: flex;

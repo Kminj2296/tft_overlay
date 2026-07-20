@@ -35,4 +35,5 @@ contextBridge.exposeInMainWorld('overlay', {
   setIgnoreMouse: (ignore) => ipcRenderer.send('set-ignore-mouse', ignore),
   setOpacity: (value) => ipcRenderer.send('set-opacity', value),
   quit: () => ipcRenderer.send('quit-app'),
+  getCompDetail: (compId) => ipcRenderer.invoke('get-comp-detail', compId),
 });

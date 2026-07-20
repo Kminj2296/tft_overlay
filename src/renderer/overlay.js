@@ -173,6 +173,12 @@ function buildCompCard(c) {
     itemsHtml = `<div class="chips">${c.carryItems.map(chipHtml).join('')}</div>`;
   }
 
+  // 배치도는 조합마다 추가 API 호출이 필요해 클릭 시에만 불러온다(id가
+  // 있는 라이브 MetaTFT 조합에서만 가능 — 번들 예시 데이터는 없음).
+  const positionBtn = c.id
+    ? `<button type="button" class="mini-btn position-btn" data-comp-id="${c.id}" data-comp-name="${c.name}">배치·레벨 타이밍 보기</button>`
+    : '';
+
   card.innerHTML = `
     <div class="comp-head">
       <span class="tier-badge tier-${c.tier || 'A'}">${c.tier || 'A'}</span>
@@ -183,7 +189,7 @@ function buildCompCard(c) {
     ${units ? `<div class="line"><span class="k">구성:</span></div><div class="chips">${units}</div>` : ''}
     ${itemsHtml ? `<div class="line"><span class="k">추천 아이템:</span></div>${itemsHtml}` : ''}
     ${c.levelPlan ? `<div class="line"><span class="k">레벨링:</span> ${c.levelPlan}</div>` : ''}
-    ${c.positioning ? `<div class="line"><span class="k">배치:</span> ${c.positioning}</div>` : ''}`;
+    ${positionBtn ? `<div class="line">${positionBtn}</div>` : ''}`;
   return card;
 }
 
@@ -375,6 +381,75 @@ document.getElementById('champ-modal-close').addEventListener('click', () => {
 });
 document.getElementById('champ-modal').addEventListener('click', (e) => {
   if (e.target.id === 'champ-modal') document.getElementById('champ-modal').classList.add('hidden');
+});
+
+// --- 배치도 + 레벨 타이밍 (조합 상세, on-demand) ----------------------------
+
+// positions: [{name, icon, row(0~3), col(0~6), count}]. row 0=뒷열(캐리),
+// row 3=앞열(적 방향/탱커). 실제 좌우 배치는 인게임에서 조정이 필요할 수 있다.
+function renderHexBoard(positions) {
+  const byCell = {};
+  positions.forEach((p) => {
+    const key = `${p.row}-${p.col}`;
+    (byCell[key] = byCell[key] || []).push(p);
+  });
+
+  const ROW_LABEL = { 0: '뒷열 (캐리)', 3: '앞열 (탱커, 적 방향)' };
+  let rows = '';
+  for (let r = 0; r < 4; r++) {
+    let cells = '';
+    for (let c = 0; c < 7; c++) {
+      const units = byCell[`${r}-${c}`] || [];
+      const content = units
+        .map((u) =>
+          u.icon
+            ? `<img class="board-icon" src="${u.icon}" alt="${u.name}" title="${u.name}" loading="lazy" onerror="this.remove()" />`
+            : `<span class="board-label" title="${u.name}">${u.name}</span>`
+        )
+        .join('');
+      cells += `<div class="board-cell">${content}</div>`;
+    }
+    rows += `<div class="board-row-label">${ROW_LABEL[r] || ''}</div><div class="board-row">${cells}</div>`;
+  }
+  return `
+    <h3>배치</h3>
+    <div class="board-grid">${rows}</div>
+    <p class="hint">칸은 위(뒷열·캐리)~아래(앞열·탱커) 방향 기준이고, 좌우 배치는 실제 게임과 다를 수 있어요.</p>`;
+}
+
+function renderLevelTiming(levels) {
+  if (!levels || !levels.length) return '';
+  const chips = levels
+    .map((l) => `<span class="chip">${l.level}레벨 → ${l.stage}</span>`)
+    .join('');
+  return `<h3>레벨업 타이밍</h3><div class="chips">${chips}</div>`;
+}
+
+async function openPositionModal(compId, compName) {
+  const modal = document.getElementById('champ-modal');
+  document.getElementById('champ-modal-title').textContent = `${compName} · 배치`;
+  const body = document.getElementById('champ-modal-body');
+  body.innerHTML = '<p class="hint">불러오는 중…</p>';
+  modal.classList.remove('hidden');
+
+  const res = await window.overlay.getCompDetail(compId);
+  if (!res || !res.ok) {
+    body.innerHTML = `<p class="hint">배치 데이터를 불러오지 못했습니다${
+      res && res.error ? ` (${res.error})` : ''
+    }.</p>`;
+    return;
+  }
+
+  const { positions, levels } = res.detail;
+  let html = '';
+  html += positions && positions.length ? renderHexBoard(positions) : '<p class="hint">배치 데이터가 없습니다.</p>';
+  html += renderLevelTiming(levels);
+  body.innerHTML = html;
+}
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.position-btn');
+  if (btn && btn.dataset.compId) openPositionModal(btn.dataset.compId, btn.dataset.compName || '');
 });
 
 // --- LCU status + phase ---------------------------------------------------

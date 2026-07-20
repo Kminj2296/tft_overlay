@@ -33,6 +33,7 @@ const METATFT_RANK_QS =
   'queue=1100&patch=current&days=3&rank=CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM&permit_filter_adjustment=true';
 const METATFT_UNIT_ITEMS_URL = `${METATFT_BASE}/unit_items_processed?${METATFT_RANK_QS}`;
 const METATFT_ITEMS_MATCHES_URL = `https://api-hc.metatft.com/tft-stat-api/items_matches?${METATFT_RANK_QS}`;
+const METATFT_COMP_DETAIL_BASE = `${METATFT_BASE}/comp_details`;
 const METATFT_HEADERS = { Referer: 'https://www.metatft.com/', Origin: 'https://www.metatft.com' };
 const METATFT_MIN_SAMPLE = 300; // 표본이 너무 적은 클러스터(노이즈) 제외
 
@@ -516,6 +517,68 @@ function placementToTier(avg) {
   return 'B';
 }
 
+// --- 조합 상세 (배치도 + 레벨 타이밍) ---------------------------------------
+//
+// comp_details?comp=<clusterId>&cluster_id=<clusterId 앞 3자리>
+// 20개 조합을 한 번에 다 부르면 느린 네트워크에서 부담이 커서, 사용자가
+// 조합 카드에서 "배치 보기"를 누를 때만 개별 호출한다(on-demand).
+//
+// - positioning.units[apiName].positions: [{cell:"cell_N", count}, ...] 유닛별
+//   실제 배치 칸 인기 순위. cell_N은 1~28, 4행(앞뒤)×7열 보드로 역산.
+// - levels: [{level, stage, round, count}] 이 레벨에 도달한 시점(스테이지-라운드)
+
+function deriveClusterIdPrefix(compId) {
+  const n = parseInt(compId, 10);
+  if (Number.isNaN(n)) return null;
+  return Math.floor(n / 1000);
+}
+
+async function fetchCompDetail(compId) {
+  const clusterPrefix = deriveClusterIdPrefix(compId);
+  const url = `${METATFT_COMP_DETAIL_BASE}?comp=${encodeURIComponent(compId)}&cluster_id=${clusterPrefix}`;
+  return httpGetJson(url, { headers: METATFT_HEADERS, timeout: 25000 });
+}
+
+// cell_N(1~28) -> {row, col} : row 0=뒷열(1~7), row 3=앞열(적 방향, 22~28)
+function cellToRowCol(cellStr) {
+  const m = String(cellStr || '').match(/cell_(\d+)/);
+  if (!m) return null;
+  const n = parseInt(m[1], 10) - 1;
+  if (Number.isNaN(n) || n < 0 || n > 27) return null;
+  return { row: Math.floor(n / 7), col: n % 7 };
+}
+
+function normalizeCompDetail(json, maps = {}) {
+  const champByApi = maps.champByApi || {};
+  const r = json && json.results;
+  if (!r) return null;
+
+  let positions = null;
+  if (r.positioning && r.positioning.units && typeof r.positioning.units === 'object') {
+    positions = Object.values(r.positioning.units)
+      .map((u) => {
+        if (!u || !u.unit || !Array.isArray(u.positions) || !u.positions.length) return null;
+        const top = u.positions.slice().sort((a, b) => (b.count || 0) - (a.count || 0))[0];
+        const rc = cellToRowCol(top.cell);
+        if (!rc) return null;
+        const champ = translateUnit(u.unit, champByApi);
+        return { name: champ.name, icon: champ.icon, row: rc.row, col: rc.col, count: top.count };
+      })
+      .filter(Boolean);
+  }
+
+  let levels = null;
+  if (Array.isArray(r.levels)) {
+    levels = r.levels
+      .filter((l) => l && l.stage && l.round)
+      .map((l) => ({ level: l.level, stage: `${l.stage}-${l.round}`, count: l.count || 0 }))
+      .sort((a, b) => a.level - b.level);
+  }
+
+  if (!positions && !levels) return null;
+  return { positions: positions || [], levels: levels || [] };
+}
+
 // --- Cache ----------------------------------------------------------------
 
 function readCache(cacheDir, name) {
@@ -622,6 +685,13 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
     useCachedComps ? Promise.resolve(null) : fetchMetaTftRaw(status),
   ]);
 
+  // 조합/아이템/조합상세 정규화에 공통으로 쓰는 apiName -> {name,icon} 번역 맵.
+  // main.js가 comp_details(배치도) on-demand 호출 시 재사용할 수 있도록
+  // result._maps로도 내보낸다(렌더러로는 보내지 않고 main 프로세스에서만 사용).
+  const maps = game
+    ? { champByApi: game.champByApi, traitByApi: game.traitByApi, itemByApi: game.itemByApi }
+    : {};
+
   let comps = null;
   let unitBuilds = null;
   let itemStats = null;
@@ -633,9 +703,6 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
     championCombos = bCache ? bCache.value : null;
     status.metatft = 'cache';
   } else if (metaRaw) {
-    const maps = game
-      ? { champByApi: game.champByApi, traitByApi: game.traitByApi, itemByApi: game.itemByApi }
-      : {};
     try {
       const normalized = normalizeMetaComps(metaRaw.statsJson, metaRaw.dataJson, maps);
       if (!normalized) throw new Error('metatft: 응답 구조가 예상과 다름(조합 정규화 실패)');
@@ -711,6 +778,7 @@ async function loadAll({ dataDir, cacheDir, force = false }) {
       status,
       updatedAt: nowMs(),
     },
+    _maps: maps,
   };
   return result;
 }
@@ -729,4 +797,6 @@ module.exports = {
   normalizeUnitItems,
   normalizeItemStats,
   aggregateChampionBuilds,
+  fetchCompDetail,
+  normalizeCompDetail,
 };

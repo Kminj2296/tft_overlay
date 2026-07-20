@@ -9,11 +9,14 @@ const {
   screen,
 } = require('electron');
 const { LcuConnector } = require('./lcu');
-const { loadAll } = require('./datasource');
+const { loadAll, fetchCompDetail, normalizeCompDetail } = require('./datasource');
 
 let overlayWindow = null;
 let clickThrough = false;
 let lcu = null;
+// 최근 loadAll() 결과의 apiName -> {name,icon} 번역 맵. 조합 상세(배치도)를
+// on-demand로 부를 때 재사용한다(렌더러에는 보내지 않음).
+let lastMaps = {};
 
 function createOverlayWindow() {
   const { workArea } = screen.getPrimaryDisplay();
@@ -99,8 +102,10 @@ async function refreshData(force = false) {
   try {
     const data = await loadAll({ dataDir, cacheDir, force });
     console.log(`[data] 완료 (${Date.now() - t0}ms):`, JSON.stringify(data.meta.status));
-    if (overlayWindow) overlayWindow.webContents.send('data-updated', data);
-    return data;
+    const { _maps, ...publicData } = data;
+    if (_maps) lastMaps = _maps;
+    if (overlayWindow) overlayWindow.webContents.send('data-updated', publicData);
+    return publicData;
   } catch (e) {
     console.log(`[data] 실패 (${Date.now() - t0}ms):`, e);
     if (overlayWindow) overlayWindow.webContents.send('data-error', String(e.message || e));
@@ -155,3 +160,16 @@ ipcMain.on('set-opacity', (_e, value) => {
 ipcMain.on('refresh-data', () => refreshData(true));
 
 ipcMain.on('quit-app', () => app.quit());
+
+// 조합 카드에서 "배치 보기"를 누를 때만 개별 호출 (20개 조합 전부를
+// 새로고침마다 부르면 느린 네트워크에서 부담이 커서 on-demand로 처리).
+ipcMain.handle('get-comp-detail', async (_e, compId) => {
+  try {
+    const json = await fetchCompDetail(compId);
+    const detail = normalizeCompDetail(json, lastMaps);
+    if (!detail) throw new Error('comp_details: 응답 구조가 예상과 다름');
+    return { ok: true, detail };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+});
