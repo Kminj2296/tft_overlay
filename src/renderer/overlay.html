@@ -34,6 +34,7 @@
       <nav id="tabs" class="no-drag">
         <button class="tab active" data-tab="rolls">롤 확률</button>
         <button class="tab" data-tab="comps">조합</button>
+        <button class="tab" data-tab="recommend">추천</button>
         <button class="tab" data-tab="traits">특성</button>
         <button class="tab" data-tab="items">아이템</button>
       </nav>
@@ -81,6 +82,19 @@
         <!-- 조합 -->
         <section class="panel" data-panel="comps">
           <div id="comps-list"></div>
+        </section>
+
+        <!-- 추천: 보유 기물 기반 덱 방향 추천 -->
+        <section class="panel" data-panel="recommend">
+          <p class="hint">지금 들고 있는 기물을 선택하면, 그 기물이 들어가는 메타 조합을
+            평균 등수가 좋은 순으로 추천해드려요.</p>
+          <div class="row">
+            <span id="held-count" class="k">선택된 기물: 0개</span>
+            <button id="held-clear" class="mini-btn" type="button">초기화</button>
+          </div>
+          <div id="champion-picker" class="champ-grid"></div>
+          <hr />
+          <div id="recommend-list"></div>
         </section>
 
         <!-- 특성 -->

@@ -14,6 +14,8 @@ const COST_NAMES = ['1코스트', '2코스트', '3코스트', '4코스트', '5�
 function renderAll() {
   renderOdds();
   renderComps();
+  renderChampionPicker();
+  renderRecommendations();
   renderTraits();
   refreshItemFilter();
   renderItems(document.getElementById('item-filter').value || '');
@@ -144,47 +146,129 @@ function chipHtml(item) {
   return `<span class="chip">${item}</span>`;
 }
 
+// 조합 탭과 추천 탭이 같은 카드 UI를 공유한다.
+function buildCompCard(c) {
+  const card = document.createElement('div');
+  card.className = 'comp-card';
+  const units = (c.units || []).map(chipHtml).join('');
+  const traits = (c.traits || []).map(chipHtml).join('');
+  const win = c.winRate ? `<span class="k"> · 1등률 ${c.winRate}</span>` : '';
+
+  // MetaTFT 실데이터는 유닛별 추천 빌드(itemBuilds)를 준다. 없으면(번들 예시
+  // 데이터) 단일 캐리 아이템 목록(carryItems)으로 대체 표시한다.
+  let itemsHtml = '';
+  if (Array.isArray(c.itemBuilds) && c.itemBuilds.length) {
+    itemsHtml = c.itemBuilds
+      .map(
+        (b) =>
+          `<div class="chips item-build-row">${chipHtml(b.unit)}<span class="arrow">→</span>${b.items
+            .map(chipHtml)
+            .join('')}</div>`
+      )
+      .join('');
+  } else if (Array.isArray(c.carryItems) && c.carryItems.length) {
+    itemsHtml = `<div class="chips">${c.carryItems.map(chipHtml).join('')}</div>`;
+  }
+
+  card.innerHTML = `
+    <div class="comp-head">
+      <span class="tier-badge tier-${c.tier || 'A'}">${c.tier || 'A'}</span>
+      <span class="comp-name">${c.name}</span>
+    </div>
+    ${c.playstyle ? `<div class="line"><span class="k">운영:</span> ${c.playstyle}${win}</div>` : ''}
+    ${traits ? `<div class="chips">${traits}</div>` : ''}
+    ${units ? `<div class="line"><span class="k">구성:</span></div><div class="chips">${units}</div>` : ''}
+    ${itemsHtml ? `<div class="line"><span class="k">추천 아이템:</span></div>${itemsHtml}` : ''}
+    ${c.levelPlan ? `<div class="line"><span class="k">레벨링:</span> ${c.levelPlan}</div>` : ''}
+    ${c.positioning ? `<div class="line"><span class="k">배치:</span> ${c.positioning}</div>` : ''}`;
+  return card;
+}
+
 function renderComps() {
   const list = document.getElementById('comps-list');
   const comps = (data.comps && data.comps.comps) || [];
   list.innerHTML = '';
-  comps.forEach((c) => {
-    const card = document.createElement('div');
-    card.className = 'comp-card';
-    const units = (c.units || []).map(chipHtml).join('');
-    const traits = (c.traits || []).map(chipHtml).join('');
-    const win = c.winRate ? `<span class="k"> · 1등률 ${c.winRate}</span>` : '';
+  comps.forEach((c) => list.appendChild(buildCompCard(c)));
+}
 
-    // MetaTFT 실데이터는 유닛별 추천 빌드(itemBuilds)를 준다. 없으면(번들 예시
-    // 데이터) 단일 캐리 아이템 목록(carryItems)으로 대체 표시한다.
-    let itemsHtml = '';
-    if (Array.isArray(c.itemBuilds) && c.itemBuilds.length) {
-      itemsHtml = c.itemBuilds
-        .map(
-          (b) =>
-            `<div class="chips item-build-row">${chipHtml(b.unit)}<span class="arrow">→</span>${b.items
-              .map(chipHtml)
-              .join('')}</div>`
-        )
-        .join('');
-    } else if (Array.isArray(c.carryItems) && c.carryItems.length) {
-      itemsHtml = `<div class="chips">${c.carryItems.map(chipHtml).join('')}</div>`;
-    }
+// --- 추천: 보유 기물 기반 덱 방향 ------------------------------------------
 
-    card.innerHTML = `
-      <div class="comp-head">
-        <span class="tier-badge tier-${c.tier || 'A'}">${c.tier || 'A'}</span>
-        <span class="comp-name">${c.name}</span>
-      </div>
-      ${c.playstyle ? `<div class="line"><span class="k">운영:</span> ${c.playstyle}${win}</div>` : ''}
-      ${traits ? `<div class="chips">${traits}</div>` : ''}
-      ${units ? `<div class="line"><span class="k">구성:</span></div><div class="chips">${units}</div>` : ''}
-      ${itemsHtml ? `<div class="line"><span class="k">추천 아이템:</span></div>${itemsHtml}` : ''}
-      ${c.levelPlan ? `<div class="line"><span class="k">레벨링:</span> ${c.levelPlan}</div>` : ''}
-      ${c.positioning ? `<div class="line"><span class="k">배치:</span> ${c.positioning}</div>` : ''}`;
+const heldUnits = new Set();
+
+function unitNameOf(u) {
+  return u && typeof u === 'object' ? u.name : u;
+}
+
+function renderChampionPicker() {
+  const grid = document.getElementById('champion-picker');
+  const champs = data.champions || [];
+  if (!champs.length) {
+    grid.innerHTML = '<p class="hint">챔피언 목록을 아직 못 불러왔습니다 (CDragon 연결 대기중).</p>';
+    return;
+  }
+  grid.innerHTML = '';
+  champs.forEach((c) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'champ-pick' + (heldUnits.has(c.name) ? ' selected' : '');
+    const icon = c.icon
+      ? `<img class="champ-pick-icon" src="${c.icon}" alt="" loading="lazy" onerror="this.remove()" />`
+      : '';
+    btn.innerHTML = `${icon}<span>${c.name}</span>`;
+    btn.addEventListener('click', () => {
+      if (heldUnits.has(c.name)) heldUnits.delete(c.name);
+      else heldUnits.add(c.name);
+      renderChampionPicker();
+      renderRecommendations();
+    });
+    grid.appendChild(btn);
+  });
+}
+
+function renderRecommendations() {
+  const list = document.getElementById('recommend-list');
+  document.getElementById('held-count').textContent = `선택된 기물: ${heldUnits.size}개`;
+
+  if (!heldUnits.size) {
+    list.innerHTML = '<p class="hint">위에서 지금 들고 있는 기물을 선택해보세요.</p>';
+    return;
+  }
+
+  const comps = (data.comps && data.comps.comps) || [];
+  const scored = comps
+    .map((c) => {
+      const names = (c.units || []).map(unitNameOf);
+      const matched = names.filter((n) => heldUnits.has(n));
+      return { comp: c, matched: matched.length, total: names.length };
+    })
+    .filter((s) => s.matched > 0)
+    .sort((a, b) => {
+      if (b.matched !== a.matched) return b.matched - a.matched;
+      const ap = a.comp.avgPlacement ?? 99;
+      const bp = b.comp.avgPlacement ?? 99;
+      return ap - bp;
+    });
+
+  list.innerHTML = '';
+  if (!scored.length) {
+    list.innerHTML = '<p class="hint">선택한 기물이 들어가는 메타 조합을 찾지 못했습니다.</p>';
+    return;
+  }
+  scored.slice(0, 10).forEach(({ comp, matched, total }) => {
+    const card = buildCompCard(comp);
+    const badge = document.createElement('div');
+    badge.className = 'match-badge';
+    badge.textContent = `보유 일치 ${matched}/${total}`;
+    card.prepend(badge);
     list.appendChild(card);
   });
 }
+
+document.getElementById('held-clear').addEventListener('click', () => {
+  heldUnits.clear();
+  renderChampionPicker();
+  renderRecommendations();
+});
 
 // --- Traits ---------------------------------------------------------------
 

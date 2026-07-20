@@ -163,12 +163,17 @@ function parseTraits(set) {
 function parseChampions(set) {
   const champs = Array.isArray(set.champions) ? set.champions : [];
   return champs
-    .filter((c) => c.name && typeof c.cost === 'number' && c.cost > 0 && c.cost <= 6)
+    .filter(
+      (c) =>
+        c.name && !looksUntranslated(c.name) && typeof c.cost === 'number' && c.cost > 0 && c.cost <= 6
+    )
     .map((c) => ({
       name: c.name,
       cost: c.cost,
       traits: Array.isArray(c.traits) ? c.traits : [],
-    }));
+      icon: resolveIconUrl(c.icon),
+    }))
+    .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name, 'ko'));
 }
 
 function stripTags(s) {
