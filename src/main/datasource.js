@@ -579,20 +579,32 @@ function normalizeCompDetail(json, maps = {}) {
 
   let positions = null;
   if (r.positioning && r.positioning.units && typeof r.positioning.units === 'object') {
+    const allUnits = Object.values(r.positioning.units).filter(
+      (u) => u && u.unit && champByApi[u.unit] && Array.isArray(u.positions) && u.positions.length
+    );
+
+    // 이 API는 "이 조합 판에서 한 번이라도 쓰인 모든 유닛"을 다 준다 — 가끔
+    // 곁들여진 비주력 픽까지 포함돼 배치판에 너무 많은 챔피언이 몰린다.
+    // 유닛별 총 표본(포지션 count 합)이 가장 흔한 유닛(=핵심 유닛) 대비
+    // 40% 미만이면 부수적인 픽으로 보고 제외한다.
+    const withTotal = allUnits.map((u) => ({
+      u,
+      total: u.positions.reduce((s, p) => s + (p.count || 0), 0),
+    }));
+    const maxTotal = withTotal.reduce((m, x) => Math.max(m, x.total), 0);
+    const coreUnits = withTotal.filter((x) => x.total >= maxTotal * 0.4).map((x) => x.u);
+
     // 유닛마다 선호 칸이 겹칠 수 있다(여러 챔피언이 같은 칸을 1순위로 선호).
     // 그대로 쓰면 한 칸에 아이콘 여러 개가 눌려 들어가 보이므로, 표본이
     // 가장 확실한(1순위 칸 표본 수가 큰) 유닛부터 먼저 배정하고, 자기 칸이
     // 이미 찼으면 다음 순위 후보로 넘어가는 방식으로 충돌을 해소한다.
-    const candidates = Object.values(r.positioning.units)
-      .filter(
-        (u) =>
-          u && u.unit && champByApi[u.unit] && Array.isArray(u.positions) && u.positions.length
-      )
+    const candidates = coreUnits
       .map((u) => ({
         unit: u.unit,
         ranked: u.positions.slice().sort((a, b) => (b.count || 0) - (a.count || 0)),
       }))
-      .sort((a, b) => (b.ranked[0].count || 0) - (a.ranked[0].count || 0));
+      .sort((a, b) => (b.ranked[0].count || 0) - (a.ranked[0].count || 0))
+      .slice(0, 10); // 보드 슬롯은 최대 10개
 
     const claimed = new Set();
     positions = [];
