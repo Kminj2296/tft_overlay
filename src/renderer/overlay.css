@@ -91,6 +91,13 @@ body {
 .status.connected {
   color: var(--b);
 }
+.status.mobile .dot {
+  background: var(--accent-2);
+  box-shadow: 0 0 6px var(--accent-2);
+}
+.status.mobile {
+  color: var(--accent-2);
+}
 .phase {
   font-size: 11px;
   color: var(--accent-2);

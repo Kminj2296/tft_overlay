@@ -9,11 +9,13 @@ const {
   screen,
 } = require('electron');
 const { LcuConnector } = require('./lcu');
+const { PlayCoverWatcher } = require('./playcover');
 const { loadAll } = require('./datasource');
 
 let overlayWindow = null;
 let clickThrough = false;
 let lcu = null;
+let playcover = null;
 
 function createOverlayWindow() {
   const { workArea } = screen.getPrimaryDisplay();
@@ -95,10 +97,20 @@ function startLcu() {
   lcu.start();
 }
 
+// TFT 모바일(iPad 앱)을 PlayCover로 실행 중인지 감지 — LCU가 없으므로 실행 여부만 안다.
+function startPlayCoverWatcher() {
+  playcover = new PlayCoverWatcher({ pollInterval: 3000 });
+  playcover.on('running', (running) => {
+    if (overlayWindow) overlayWindow.webContents.send('mobile-running', running);
+  });
+  playcover.start();
+}
+
 app.whenReady().then(() => {
   createOverlayWindow();
   registerShortcuts();
   startLcu();
+  startPlayCoverWatcher();
 
   // 창이 콘텐츠를 다 읽은 뒤 데이터 전송 (캐시 우선 → 라이브 갱신)
   overlayWindow.webContents.once('did-finish-load', () => refreshData(false));
@@ -116,6 +128,7 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (lcu) lcu.stop();
+  if (playcover) playcover.stop();
 });
 
 // --- IPC from renderer ---------------------------------------------------

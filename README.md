@@ -8,6 +8,10 @@
 받아오며, 실패하면 번들 JSON으로 자동 대체됩니다. MetaTFT는 비공식 소스이니 아래
 [데이터 소스](#데이터-소스-하이브리드) 주의사항을 확인하세요.
 
+> **⚠️ 2026년 패치 18.1부터 맥 네이티브 TFT 클라이언트 지원이 중단됐습니다**(맥은 PBE만 지원).
+> Apple Silicon 맥에서는 아이패드 앱을 PlayCover로 실행하는 비공식 방법이 있고, 이 오버레이는
+> 그 경우를 자동 감지해 **수동 모드**로 동작합니다. → [docs/playcover.md](docs/playcover.md)
+
 ## 주요 기능
 
 - **롤 확률**: 레벨별 상점 등장 확률을 막대그래프로 표시
@@ -17,6 +21,8 @@
 - **아이템**: 기본 아이템 조합 레시피 (재료로 필터링)
 - **LCU 실시간 연동**: 클라이언트 연결 상태와 게임 단계 표시. 준비/인게임에 진입하면
   롤 확률 탭 자동 표시
+- **PlayCover 모바일 감지**: 아이패드용 TFT를 PlayCover로 실행하면 `모바일(PlayCover) · 수동 모드`로
+  표시하고 롤 확률 탭을 띄움 (모바일엔 LCU가 없어 게임 단계는 알 수 없음)
 - **자동 데이터 갱신**: Community Dragon + MetaTFT에서 최신 데이터 fetch(6시간 캐시),
   ⟳ 버튼으로 강제 새로고침. 하단 상태줄에 출처/세트 표시
 
@@ -113,6 +119,7 @@ src/
   main/
     main.js        # Electron 메인: 오버레이 창, 단축키, IPC, 데이터 갱신
     lcu.js         # LCU 락파일/프로세스 탐지 + 게임 단계 폴링
+    playcover.js   # PlayCover로 실행한 TFT 모바일 앱 감지
     datasource.js  # Community Dragon + MetaTFT fetch/캐시/파싱 + fallback
   preload.js       # 안전한 API 노출 + 번들 데이터 로드
   renderer/
@@ -120,6 +127,10 @@ src/
     overlay.css
     overlay.js     # 탭/확률/계산기/조합/특성/아이템 렌더
   data/            # fallback 및 편집용 참고 데이터(JSON)
+scripts/
+  install-playcover.sh  # PlayCover 설치 스크립트 (IPA는 포함하지 않음)
+docs/
+  playcover.md     # 맥에서 아이패드 TFT 실행 + 키맵 가이드
 ```
 
 ## 라이선스

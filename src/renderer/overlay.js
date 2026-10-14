@@ -234,10 +234,35 @@ const PHASE_LABELS = {
   EndOfGame: '게임 종료',
 };
 
+let lcuConnected = false;
+let mobileRunning = false;
+
+// PC 클라이언트(LCU) 연결이 우선이고, 없으면 PlayCover로 실행한 모바일 앱을 표시한다.
+function renderStatus() {
+  const active = lcuConnected || mobileRunning;
+  statusEl.classList.toggle('connected', active);
+  statusEl.classList.toggle('disconnected', !active);
+  statusEl.classList.toggle('mobile', !lcuConnected && mobileRunning);
+  if (lcuConnected) statusText.textContent = '클라이언트 연결됨';
+  else if (mobileRunning) statusText.textContent = '모바일(PlayCover)';
+  else statusText.textContent = '클라이언트 대기중';
+}
+
 window.overlay.onLcuConnection((connected) => {
-  statusEl.classList.toggle('connected', connected);
-  statusEl.classList.toggle('disconnected', !connected);
-  statusText.textContent = connected ? '클라이언트 연결됨' : '클라이언트 대기중';
+  lcuConnected = connected;
+  renderStatus();
+});
+
+window.overlay.onMobileRunning((running) => {
+  mobileRunning = running;
+  renderStatus();
+  // 모바일은 게임 단계를 알 수 없으니, 실행되면 바로 롤 확률 탭을 띄운다.
+  if (running && !lcuConnected) {
+    phaseEl.textContent = '수동 모드';
+    document.querySelector('.tab[data-tab="rolls"]').click();
+  } else if (!running && !lcuConnected) {
+    phaseEl.textContent = '';
+  }
 });
 
 window.overlay.onLcuPhase((phase) => {
